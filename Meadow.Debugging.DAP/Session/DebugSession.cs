@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Meadow.Debugging.DAP.Protocol;
 using Meadow.Debugging.DAP.Utilities;
@@ -45,7 +46,50 @@ namespace Meadow.Debugging.DAP.Session
             SendMessage(response);
         }
 
+        // Requests that must never wait behind other work (they end or inspect the session itself).
+        private static readonly HashSet<string> ImmediateCommands = new HashSet<string> { "initialize", "disconnect", "pause" };
+
+        private readonly object _queueLock = new object();
+        private Task _queueTail = Task.CompletedTask;
+
+        /// <summary>
+        /// How long a queued request may run before it is answered with a timeout error.
+        /// </summary>
+        protected virtual int RequestTimeoutMs => 30000;
+
+        /// <summary>
+        /// Requests run on an ordered queue, off the read loop, so one slow or stuck debugger call can
+        /// never prevent disconnect (or the next message) from being read. Order is preserved, which
+        /// matters for setBreakpoints before configurationDone.
+        /// </summary>
         protected override void DispatchRequest(string command, dynamic args, Response response)
+        {
+            if (ImmediateCommands.Contains(command))
+            {
+                ProcessRequest(command, args, response);
+                return;
+            }
+
+            object? queuedArgs = args;
+            lock (_queueLock)
+            {
+                _queueTail = _queueTail.ContinueWith(_ => RunQueuedAsync(command, queuedArgs, response), TaskScheduler.Default).Unwrap();
+            }
+        }
+
+        private async Task RunQueuedAsync(string command, object? args, Response response)
+        {
+            var work = Task.Run(() => { ProcessRequest(command, args, response); });
+            var finished = await Task.WhenAny(work, Task.Delay(RequestTimeoutMs)).ConfigureAwait(false);
+            if (finished != work)
+            {
+                DapLogger.Log("Request '{0}' timed out after {1} ms", command, RequestTimeoutMs);
+                // Ignored if the handler answered in the meantime.
+                SendErrorResponse(response, 1105, "request '{_request}' timed out", new { _request = command });
+            }
+        }
+
+        private void ProcessRequest(string command, dynamic args, Response response)
         {
             if (args == null)
             {

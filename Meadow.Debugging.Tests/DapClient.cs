@@ -22,11 +22,12 @@ namespace Meadow.Debugging.Tests
         private readonly List<JObject> _all = new List<JObject>();
         private int _seq = 1;
 
-        public MeadowDebugSession Session { get; } = new MeadowDebugSession();
+        public DebugSession Session { get; }
         public Task SessionTask { get; }
 
-        public DapClient()
+        public DapClient(DebugSession? session = null)
         {
+            Session = session ?? new MeadowDebugSession();
             SessionTask = Task.Run(() => Session.Start(_toAdapter, _fromAdapter));
             Task.Run(ReadLoop);
         }
