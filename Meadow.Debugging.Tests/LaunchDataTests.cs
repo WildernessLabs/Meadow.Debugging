@@ -1,0 +1,38 @@
+#nullable enable
+using Meadow.Debugging.DAP.Utilities;
+using Newtonsoft.Json.Linq;
+using Xunit;
+
+namespace Meadow.Debugging.Tests
+{
+    public class LaunchDataTests
+    {
+        private static LaunchData Parse(object args)
+            => new LaunchData(JObject.FromObject(args), LaunchPropertyKeys.VSCode);
+
+        [Fact]
+        public void NoDebug_defaults_to_false()
+        {
+            Assert.False(Parse(new { serial = "COM3" }).NoDebug);
+        }
+
+        [Fact]
+        public void NoDebug_is_read_from_the_launch_request()
+        {
+            Assert.True(Parse(new { serial = "COM3", noDebug = true }).NoDebug);
+        }
+
+        [Fact]
+        public void DebugPort_defaults_to_55555()
+        {
+            Assert.Equal(55555, Parse(new { serial = "COM3" }).DebugPort);
+        }
+
+        [Fact]
+        public void Validate_rejects_a_missing_serial_port()
+        {
+            var valid = Parse(new { projectPath = "/p", msbuildPropertyFile = "/nope" }).Validate();
+            Assert.False(valid.success);
+        }
+    }
+}

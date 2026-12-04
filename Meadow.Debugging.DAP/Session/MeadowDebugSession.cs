@@ -296,7 +296,7 @@ namespace Meadow.Debugging.DAP.Session
                 var logger = new DebugSessionLogger(l => Log(l));
                 var deploymentCallbacks = new DeploymentCallbackAdapter(_eventEmitter);
 
-                var isDebugging = launchOptions.DebugPort > 1024;
+                var isDebugging = !launchOptions.NoDebug && launchOptions.DebugPort > 1024;
 
                 _meadowDeployer = new MeadowDeployer(deploymentCallbacks, logger, launchOptions.Serial!, _ctsDeployMeadow.Token);
 

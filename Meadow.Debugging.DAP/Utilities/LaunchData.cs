@@ -17,6 +17,11 @@ namespace Meadow.Debugging.DAP.Utilities
         public int DebugPort { get; set; } = -1;
         public string? Serial { get; set; }
         public bool SkipDeploy { get; set; } = false;
+
+        /// <summary>
+        /// Standard DAP 'noDebug': deploy and run the app without attaching the debugger.
+        /// </summary>
+        public bool NoDebug { get; set; } = false;
         public IReadOnlyDictionary<string, string>? MSBuildProperties { get; set; }
 
         private Dictionary<string, string> _debugInfoProps = new Dictionary<string, string>();
@@ -38,6 +43,7 @@ namespace Meadow.Debugging.DAP.Utilities
             Serial = GetString(args, propertyKeys.Serial);
             MSBuildPropertyFile = CleanseStringPaths(GetString(args, propertyKeys.MSBuildPropertyFile));
             SkipDeploy = GetBool(args, propertyKeys.SkipDeploy, false);
+            NoDebug = GetBool(args, "noDebug", false);
         }
 
         public string? GetBuildProperty(string propertyName, string? defaultValue = null)
