@@ -117,3 +117,31 @@ namespace Meadow.Debugging.Tests
         }
     }
 }
+
+
+namespace Meadow.Debugging.Tests
+{
+    public class DebuggerNameTests
+    {
+        private static string Name(string? id, string? name)
+            => Meadow.Debugging.DAP.Session.MeadowDebugSession.DebuggerNameFor(id, name);
+
+        [Fact]
+        public void Client_name_wins_when_present() => Assert.Equal("Visual Studio Code", Name("vscode", "Visual Studio Code"));
+
+        [Fact]
+        public void Known_client_ids_get_friendly_names()
+        {
+            Assert.Equal("VS Code", Name("vscode", null));
+            Assert.Equal("Visual Studio", Name("visualstudio", " "));
+            Assert.Equal("Rider", Name("Rider", null));
+        }
+
+        [Fact]
+        public void Unknown_clients_fall_back_to_DAP()
+        {
+            Assert.Equal("DAP", Name(null, null));
+            Assert.Equal("DAP", Name("something", ""));
+        }
+    }
+}

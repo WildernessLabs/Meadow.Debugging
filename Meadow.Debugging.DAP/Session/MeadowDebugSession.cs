@@ -225,7 +225,9 @@ namespace Meadow.Debugging.DAP.Session
             {
                 _launchPropertyKeys = LaunchPropertyKeys.ForClient(clientId);
             }
-            LogClient(clientId, GetString(args, "clientName"));
+            var clientName = GetString(args, "clientName");
+            _debuggerName = DebuggerNameFor(clientId, clientName);
+            LogClient(clientId, clientName);
 
             OperatingSystem os = Environment.OSVersion;
             if (os.Platform != PlatformID.MacOSX && os.Platform != PlatformID.Unix && os.Platform != PlatformID.Win32NT)
@@ -366,7 +368,7 @@ namespace Meadow.Debugging.DAP.Session
                     {
                         try
                         {
-                            return await meadowConnection!.StartDebuggingSession(debugPort, logger, _ctsDeployMeadow.Token, "DAP");
+                            return await meadowConnection!.StartDebuggingSession(debugPort, logger, _ctsDeployMeadow.Token, _debuggerName);
                         }
                         catch (Exception ex)
                         {
@@ -1108,6 +1110,26 @@ namespace Meadow.Debugging.DAP.Session
                     // Exception setting exception breakpoints, but don't crash
                 }
             }
+        }
+
+        private string _debuggerName = "DAP";
+
+        /// <summary>
+        /// The IDE name shown in debugger messages: the client's own 'clientName' when it sends one,
+        /// otherwise a friendly name for a known 'clientID', otherwise "DAP".
+        /// </summary>
+        public static string DebuggerNameFor(string? clientId, string? clientName)
+        {
+            if (!string.IsNullOrWhiteSpace(clientName))
+            {
+                return clientName.Trim();
+            }
+
+            var id = (clientId ?? "").Trim().ToLowerInvariant();
+            if (id.Contains("rider")) return "Rider";
+            if (id.Contains("vscode") || id.Contains("code")) return "VS Code";
+            if (id.Contains("visualstudio") || id == "vs") return "Visual Studio";
+            return "DAP";
         }
 
         private void LogClient(string? clientId, string? clientName)
