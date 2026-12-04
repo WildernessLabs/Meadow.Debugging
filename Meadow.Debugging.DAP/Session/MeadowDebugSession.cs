@@ -669,7 +669,7 @@ namespace Meadow.Debugging.DAP.Session
                 return;
             }
 
-            var clientLines = args.lines.ToObject<int[]>();
+            int[] clientLines = GetBreakpointLines(args);
             HashSet<int> lin = new HashSet<int>();
             for (int i = 0; i < clientLines.Length; i++)
             {
@@ -1084,6 +1084,32 @@ namespace Meadow.Debugging.DAP.Session
                 dv = dv.Substring(1, dv.Length - 2);
             }
             return new Protocol.Variable(v.Name, dv, v.TypeName, v.HasChildren ? _variableHandles.Create(v.GetAllChildren()) : 0);
+        }
+
+        /// <summary>
+        /// Reads the requested lines from 'breakpoints' (current DAP), falling back to the deprecated 'lines'.
+        /// </summary>
+        private static int[] GetBreakpointLines(dynamic args)
+        {
+            try
+            {
+                Newtonsoft.Json.Linq.JToken? bps = args.breakpoints;
+                if (bps is Newtonsoft.Json.Linq.JArray bpArray)
+                {
+                    return bpArray.Select(b => (int)b["line"]!).ToArray();
+                }
+
+                Newtonsoft.Json.Linq.JToken? lines = args.lines;
+                if (lines is Newtonsoft.Json.Linq.JArray lineArray)
+                {
+                    return lineArray.Select(l => (int)l).ToArray();
+                }
+            }
+            catch (Exception)
+            {
+                // fall through to empty
+            }
+            return Array.Empty<int>();
         }
 
         private bool HasMonoExtension(string path)

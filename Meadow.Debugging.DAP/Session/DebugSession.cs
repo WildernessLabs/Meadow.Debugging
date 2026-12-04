@@ -16,7 +16,8 @@ namespace Meadow.Debugging.DAP.Session
     public abstract class DebugSession : ProtocolServer
     {
         private bool _clientLinesStartAt1 = true;
-        private bool _clientPathsAreURI = true;
+        // DAP default for pathFormat is 'path'.
+        private bool _clientPathsAreURI = false;
 
         public DebugSession()
         {
@@ -264,8 +265,8 @@ namespace Meadow.Debugging.DAP.Session
                     Uri uri = new Uri(clientPath);
                     return uri.LocalPath;
                 }
-                DapLogger.Log("path not well formed: '{0}'", clientPath);
-                return null;
+                // Not a URI: some clients send plain paths regardless of pathFormat.
+                return clientPath;
             }
             else
             {
