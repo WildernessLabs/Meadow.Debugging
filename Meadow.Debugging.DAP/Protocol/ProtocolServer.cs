@@ -251,7 +251,8 @@ namespace Meadow.Debugging.DAP.Protocol
 
         private static byte[] ConvertToBytes(ProtocolMessage request)
         {
-            var asJson = JsonConvert.SerializeObject(request);
+            // Omit nulls: stricter clients reject e.g. "body":null.
+            var asJson = JsonConvert.SerializeObject(request, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
             byte[] jsonBytes = Encoding.UTF8.GetBytes(asJson);
 
             string header = $"Content-Length: {jsonBytes.Length}{TWO_CRLF}";

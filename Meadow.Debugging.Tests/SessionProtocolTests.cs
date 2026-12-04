@@ -118,5 +118,14 @@ namespace Meadow.Debugging.Tests
             var vars = client.Call("variables", new { variablesReference = 1000 });
             Assert.True((bool)vars["success"]!);
         }
+
+        [Fact]
+        public void Messages_do_not_contain_null_fields()
+        {
+            using var client = new DapClient();
+            client.Call("initialize", new { adapterID = "meadow" });
+            var initialized = client.Event("initialized");
+            Assert.False(initialized.ContainsKey("body"));
+        }
     }
 }
