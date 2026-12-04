@@ -3,10 +3,12 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Meadow.Debugging.DAP.Session;
 using Meadow.Debugging.DAP.Utilities;
@@ -98,13 +100,58 @@ namespace VSCodeDebug
             var debugSession = new MeadowDebugSession(client_override == null ? null : LaunchPropertyKeys.ForClient(client_override));
             debugSession.TRACE = trace_requests;
             debugSession.TRACE_RESPONSE = trace_responses;
-            await debugSession.Start(inputStream, outputStream);
 
-            // Disconnect cleanup (resume device, stop listener, release the port) runs in the
-            // background; give it a bounded chance to finish before the process exits.
-            await debugSession.WaitForCleanupAsync(TimeSpan.FromSeconds(8));
+            // IDEs end the adapter in different ways right after the disconnect response (VS Code stops the
+            // process), so finish the cleanup (resume the device, stop the listener, release the port)
+            // before exiting when we are told to stop, and record how the session ended.
+            var registrations = RegisterShutdownSignals(debugSession);
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => DapLogger.Log("[host] process exit");
+
+            await debugSession.Start(inputStream, outputStream);
+            DapLogger.Log("[host] protocol stream ended");
+
+            // The cleanup normally started with the disconnect request; start it here if the client just went away.
+            await debugSession.ShutdownAsync(TimeSpan.FromSeconds(8));
+            DapLogger.Log("[host] cleanup finished, exiting");
+
+            foreach (var registration in registrations)
+            {
+                registration.Dispose();
+            }
 
             DapLogger.Close();
+        }
+
+        private static List<PosixSignalRegistration> RegisterShutdownSignals(MeadowDebugSession debugSession)
+        {
+            var registrations = new List<PosixSignalRegistration>();
+
+            foreach (var signal in new[] { PosixSignal.SIGTERM, PosixSignal.SIGHUP, PosixSignal.SIGINT })
+            {
+                try
+                {
+                    registrations.Add(PosixSignalRegistration.Create(signal, context =>
+                    {
+                        // keep the process alive until the cleanup is done (bounded), then exit ourselves
+                        context.Cancel = true;
+                        DapLogger.Log("[host] received {0}", context.Signal);
+
+                        Task.Run(async () =>
+                        {
+                            await debugSession.ShutdownAsync(TimeSpan.FromSeconds(8));
+                            DapLogger.Log("[host] cleanup finished after {0}, exiting", signal);
+                            DapLogger.Close();
+                            Environment.Exit(0);
+                        });
+                    }));
+                }
+                catch (Exception e) when (e is PlatformNotSupportedException || e is ArgumentException)
+                {
+                    // not every platform supports every signal
+                }
+            }
+
+            return registrations;
         }
 
         private static async Task RunServer(int port)

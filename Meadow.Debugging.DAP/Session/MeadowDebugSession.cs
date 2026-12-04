@@ -558,6 +558,20 @@ namespace Meadow.Debugging.DAP.Session
         }
 
         /// <summary>
+        /// Starts the cleanup if it has not started yet (the client went away without a disconnect, or the
+        /// host was told to stop) and waits for it, bounded.
+        /// </summary>
+        public Task ShutdownAsync(TimeSpan timeout)
+        {
+            lock (_cleanupLock)
+            {
+                _cleanupTask ??= Task.Run(CleanupAsync);
+            }
+
+            return WaitForCleanupAsync(timeout);
+        }
+
+        /// <summary>
         /// Waits (bounded) for the background disconnect cleanup so the host does not exit mid-cleanup.
         /// </summary>
         public async Task WaitForCleanupAsync(TimeSpan timeout)
