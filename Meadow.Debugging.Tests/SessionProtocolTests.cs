@@ -1,0 +1,101 @@
+#nullable enable
+using System.Linq;
+using Xunit;
+
+namespace Meadow.Debugging.Tests
+{
+    public class SessionProtocolTests
+    {
+        [Fact]
+        public void Initialize_advertises_configurationDone_and_sends_initialized()
+        {
+            using var client = new DapClient();
+            var response = client.Call("initialize", new { adapterID = "meadow" });
+
+            Assert.True((bool)response["success"]!);
+            Assert.True((bool)response["body"]!["supportsConfigurationDoneRequest"]!);
+            client.Event("initialized");
+        }
+
+        [Fact]
+        public void SetFunctionBreakpoints_gets_a_response()
+        {
+            using var client = new DapClient();
+            var response = client.Call("setFunctionBreakpoints", new { breakpoints = new object[0] });
+            Assert.True((bool)response["success"]!);
+        }
+
+        [Fact]
+        public void ConfigurationDone_gets_a_response()
+        {
+            using var client = new DapClient();
+            Assert.True((bool)client.Call("configurationDone")["success"]!);
+        }
+
+        [Fact]
+        public void SetBreakpoints_reads_the_breakpoints_array()
+        {
+            using var client = new DapClient();
+            client.Call("initialize", new { pathFormat = "path" });
+            var response = client.Call("setBreakpoints", new
+            {
+                source = new { path = "/tmp/Foo.cs" },
+                breakpoints = new[] { new { line = 5 }, new { line = 9 } }
+            });
+
+            var lines = response["body"]!["breakpoints"]!.Select(b => (int)b["line"]!).ToArray();
+            Assert.Equal(new[] { 5, 9 }, lines);
+        }
+
+        [Fact]
+        public void SetBreakpoints_still_accepts_deprecated_lines()
+        {
+            using var client = new DapClient();
+            var response = client.Call("setBreakpoints", new { source = new { path = "/tmp/Foo.cs" }, lines = new[] { 7 } });
+            Assert.Equal(7, (int)response["body"]!["breakpoints"]![0]!["line"]!);
+        }
+
+        [Fact]
+        public void SetBreakpoints_accepts_windows_paths_when_pathFormat_is_omitted()
+        {
+            using var client = new DapClient();
+            client.Call("initialize", new { adapterID = "meadow" });
+            var response = client.Call("setBreakpoints", new
+            {
+                source = new { path = @"C:\src\App\MeadowApp.cs" },
+                breakpoints = new[] { new { line = 12 } }
+            });
+            Assert.Single(response["body"]!["breakpoints"]!);
+        }
+
+        [Fact]
+        public void Failed_launch_sends_exactly_one_error_response()
+        {
+            using var client = new DapClient();
+            var seq = client.Send("launch", new { });
+            var response = client.Response(seq);
+            Assert.False((bool)response["success"]!);
+
+            // Give any duplicate response time to arrive, then check there is none.
+            System.Threading.Thread.Sleep(300);
+            var responses = client.Seen.Count(m => (string?)m["type"] == "response" && (int?)m["request_seq"] == seq);
+            Assert.Equal(1, responses);
+        }
+
+        [Fact]
+        public void Requests_are_serviced_while_launch_is_running_or_failing()
+        {
+            using var client = new DapClient();
+            client.Send("launch", new { });
+            Assert.True((bool)client.Call("threads")["success"]!);
+        }
+
+        [Fact]
+        public void Disconnect_ends_the_session_without_waiting_for_the_client_to_close()
+        {
+            using var client = new DapClient();
+            client.Call("disconnect");
+            Assert.True(client.SessionTask.Wait(3000), "Session should stop after disconnect");
+        }
+    }
+}
