@@ -210,16 +210,28 @@ namespace Meadow.Debugging.DAP.Utilities
     /// </summary>
     public class CustomLogger : ICustomLogger
     {
+        // Soft debugger problems (connection failures, evaluation errors) go to the adapter log
+        // instead of vanishing; they are the first thing needed when a device will not attach.
         public void LogError(string message, Exception ex)
         {
+            DapLogger.Log("[debugger] ERROR {0}: {1}", message, ex);
         }
 
         public void LogAndShowException(string message, Exception ex)
         {
+            DapLogger.Log("[debugger] EXCEPTION {0}: {1}", message, ex);
         }
 
         public void LogMessage(string format, params object[] args)
         {
+            try
+            {
+                DapLogger.Log("[debugger] {0}", args == null || args.Length == 0 ? format : string.Format(format, args));
+            }
+            catch (FormatException)
+            {
+                DapLogger.Log("[debugger] {0}", format);
+            }
         }
 
         public string? GetNewDebuggerLogFilename()

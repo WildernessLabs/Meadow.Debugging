@@ -16,6 +16,11 @@ namespace Meadow.Debugging.DAP.Session
     public abstract class DebugSession : ProtocolServer
     {
         private bool _clientLinesStartAt1 = true;
+
+        /// <summary>
+        /// Whether the client declared support for progressStart/Update/End events.
+        /// </summary>
+        public bool ClientSupportsProgressReporting { get; private set; }
         // DAP default for pathFormat is 'path'.
         private bool _clientPathsAreURI = false;
 
@@ -56,6 +61,7 @@ namespace Meadow.Debugging.DAP.Session
                         {
                             _clientLinesStartAt1 = (bool)args.linesStartAt1;
                         }
+                        ClientSupportsProgressReporting = args.supportsProgressReporting != null && (bool)args.supportsProgressReporting;
                         var pathFormat = (string)args.pathFormat;
                         if (pathFormat != null)
                         {
