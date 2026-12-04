@@ -37,6 +37,7 @@ namespace Meadow.Debugging.DAP.Protocol
         private int _bodyLength;
 
         private bool _stopRequested;
+        private readonly TaskCompletionSource<bool> _stopSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public ProtocolServer()
         {
@@ -55,7 +56,15 @@ namespace Meadow.Debugging.DAP.Protocol
             _stopRequested = false;
             while (!_stopRequested)
             {
-                var read = await inputStream.ReadAsync(buffer, 0, buffer.Length);
+                // Race the read against Stop(), otherwise a stop only takes effect when the
+                // client sends more data or closes the stream.
+                var readTask = inputStream.ReadAsync(buffer, 0, buffer.Length);
+                var finished = await Task.WhenAny(readTask, _stopSignal.Task);
+                if (finished != readTask)
+                {
+                    break;
+                }
+                var read = await readTask;
 
                 if (read == 0)
                 {
@@ -74,6 +83,7 @@ namespace Meadow.Debugging.DAP.Protocol
         public void Stop()
         {
             _stopRequested = true;
+            _stopSignal.TrySetResult(true);
         }
 
         public void SendEvent(Event e)

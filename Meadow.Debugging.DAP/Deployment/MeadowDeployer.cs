@@ -191,7 +191,20 @@ namespace Meadow.Debugging.DAP.Deployment
                         _meadowConnection.DeviceMessageReceived -= OnDeviceMessageReceived;
                         try
                         {
-                            _meadowConnection.RuntimeDisable(_cancellationToken).GetAwaiter().GetResult();
+                            // Own short timeout: the session token may already be cancelled.
+                            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                            _meadowConnection.RuntimeDisable(cts.Token).GetAwaiter().GetResult();
+                        }
+                        catch
+                        {
+                            // Ignore errors during cleanup
+                        }
+
+                        try
+                        {
+                            // Release the serial port so the next session or the CLI can open it.
+                            _meadowConnection.Detach();
+                            _meadowConnection.Dispose();
                         }
                         catch
                         {

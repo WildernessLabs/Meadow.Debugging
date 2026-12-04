@@ -94,6 +94,10 @@ namespace VSCodeDebug
             debugSession.TRACE_RESPONSE = trace_responses;
             await debugSession.Start(inputStream, outputStream);
 
+            // Disconnect cleanup (resume device, stop listener, release the port) runs in the
+            // background; give it a bounded chance to finish before the process exits.
+            await debugSession.WaitForCleanupAsync(TimeSpan.FromSeconds(8));
+
             DapLogger.Close();
         }
 

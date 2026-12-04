@@ -63,6 +63,8 @@ namespace Meadow.Debugging.DAP.Session
         private MeadowDeployer? _meadowDeployer;
         private DebuggingServer? _meadowDebuggingServer;
         private string _previousLogMessage = string.Empty;
+        private readonly object _cleanupLock = new object();
+        private Task? _cleanupTask;
 
         // Completed when the client sends configurationDone (all breakpoints have been sent).
         private readonly TaskCompletionSource<bool> _configurationDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -334,7 +336,7 @@ namespace Meadow.Debugging.DAP.Session
                     {
                         try
                         {
-                            await meadowConnection!.StartDebuggingSession(launchOptions.DebugPort, logger, _ctsDeployMeadow.Token, "DAP");
+                            return await meadowConnection!.StartDebuggingSession(launchOptions.DebugPort, logger, _ctsDeployMeadow.Token, "DAP");
                         }
                         catch (Exception ex)
                         {
@@ -358,7 +360,8 @@ namespace Meadow.Debugging.DAP.Session
                     // Wait for the debugging session to be fully established
                     try
                     {
-                        await meadowDebuggingServerTask;
+                        // Keep the server so Disconnect can stop the listener and release the port.
+                        _meadowDebuggingServer = await meadowDebuggingServerTask;
                     }
                     catch (Exception sessionEx)
                     {
@@ -485,100 +488,45 @@ namespace Meadow.Debugging.DAP.Session
             SendResponse(response);
         }
 
-        public override async Task Disconnect(Response response, dynamic arguments)
+        public override Task Disconnect(Response response, dynamic arguments)
         {
             // Send response immediately to prevent IDE timeout.
-            // All cleanup happens asynchronously in the background.
+            // All cleanup happens in the background, and the host waits for it (bounded)
+            // via WaitForCleanupAsync before the process exits.
             SendResponse(response);
 
-            // Perform cleanup in background task to avoid blocking the IDE
-            _ = Task.Run(async () =>
+            lock (_cleanupLock)
             {
+                _cleanupTask ??= Task.Run(CleanupAsync);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// Waits (bounded) for the background disconnect cleanup so the host does not exit mid-cleanup.
+        /// </summary>
+        public async Task WaitForCleanupAsync(TimeSpan timeout)
+        {
+            Task? cleanup;
+            lock (_cleanupLock)
+            {
+                cleanup = _cleanupTask;
+            }
+
+            if (cleanup != null)
+            {
+                await Task.WhenAny(cleanup, Task.Delay(timeout)).ConfigureAwait(false);
+            }
+        }
+
+        private async Task CleanupAsync()
+        {
+            try
+            {
+                // Abort any deploy or connect still in flight.
                 try
                 {
-                    // Critical: Resume device first while everything is still running
-                    if (_attachMode)
-                    {
-                        lock (_lock)
-                        {
-                            if (_session != null)
-                            {
-                                try
-                                {
-                                    _debuggeeExecuting = true;
-                                    _breakpoints.Clear();
-                                    _session.Breakpoints.Clear();
-                                    _session.Continue();
-                                    _session = null;
-                                }
-                                catch (Exception ex)
-                                {
-                                    Log($"[Disconnect] Exception resuming session: {ex.GetType().Name}: {ex.Message}");
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        if (_process != null)
-                        {
-                            _process.Kill();
-                            _process = null;
-                        }
-                        else
-                        {
-                            PauseDebugger();
-                            DebuggerKill();
-
-                            int waitCount = 0;
-                            while (!_debuggeeKilled && waitCount < 100)
-                            {
-                                System.Threading.Thread.Sleep(10);
-                                waitCount++;
-                            }
-                        }
-                    }
-
-                    // Now that device is resumed, stop the debugging server
-                    if (_meadowDebuggingServer != null)
-                    {
-                        try
-                        {
-                            await _meadowDebuggingServer.StopListening();
-                        }
-                        catch (Exception ex)
-                        {
-                            Log($"[Disconnect] Exception stopping listener: {ex.GetType().Name}: {ex.Message}");
-                        }
-
-                        try
-                        {
-                            _meadowDebuggingServer.Dispose();
-                        }
-                        catch (Exception ex)
-                        {
-                            Log($"[Disconnect] Exception disposing server: {ex.GetType().Name}: {ex.Message}");
-                        }
-                        finally
-                        {
-                            _meadowDebuggingServer = null;
-                        }
-                    }
-
-                    // Dispose deployer
-                    if (_meadowDeployer != null)
-                    {
-                        try
-                        {
-                            _meadowDeployer.Dispose();
-                        }
-                        catch (Exception ex)
-                        {
-                            Log($"[Disconnect] Exception disposing deployer: {ex.GetType().Name}: {ex.Message}");
-                        }
-                    }
-
-                    // Finally, cancel the deployment token
                     if (_ctsDeployMeadow != null && !_ctsDeployMeadow.IsCancellationRequested)
                     {
                         _ctsDeployMeadow.Cancel();
@@ -586,9 +534,103 @@ namespace Meadow.Debugging.DAP.Session
                 }
                 catch (Exception ex)
                 {
-                    Log($"[Disconnect] Error during cleanup: {ex.GetType().Name}: {ex.Message}");
+                    Log($"[Disconnect] Exception cancelling deploy: {ex.GetType().Name}: {ex.Message}");
                 }
-            });
+
+                // Critical: Resume device first while everything is still running
+                if (_attachMode)
+                {
+                    lock (_lock)
+                    {
+                        if (_session != null)
+                        {
+                            try
+                            {
+                                _debuggeeExecuting = true;
+                                _breakpoints.Clear();
+                                _session.Breakpoints.Clear();
+                                _session.Continue();
+                            }
+                            catch (Exception ex)
+                            {
+                                Log($"[Disconnect] Exception resuming session: {ex.GetType().Name}: {ex.Message}");
+                            }
+
+                            try
+                            {
+                                // Close the soft debugger connection.
+                                _session.Dispose();
+                            }
+                            catch (Exception ex)
+                            {
+                                Log($"[Disconnect] Exception disposing session: {ex.GetType().Name}: {ex.Message}");
+                            }
+                            _session = null;
+                        }
+                    }
+                }
+                else
+                {
+                    if (_process != null)
+                    {
+                        _process.Kill();
+                        _process = null;
+                    }
+                    else
+                    {
+                        PauseDebugger();
+                        DebuggerKill();
+
+                        int waitCount = 0;
+                        while (!_debuggeeKilled && waitCount < 100)
+                        {
+                            await Task.Delay(10).ConfigureAwait(false);
+                            waitCount++;
+                        }
+                    }
+                }
+
+                // Now that device is resumed, stop the debugging server
+                var server = _meadowDebuggingServer;
+                _meadowDebuggingServer = null;
+                if (server != null)
+                {
+                    try
+                    {
+                        await server.StopListening().ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log($"[Disconnect] Exception stopping listener: {ex.GetType().Name}: {ex.Message}");
+                    }
+
+                    try
+                    {
+                        server.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log($"[Disconnect] Exception disposing server: {ex.GetType().Name}: {ex.Message}");
+                    }
+                }
+
+                // Dispose deployer (disables the runtime and releases the serial port)
+                if (_meadowDeployer != null)
+                {
+                    try
+                    {
+                        _meadowDeployer.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log($"[Disconnect] Exception disposing deployer: {ex.GetType().Name}: {ex.Message}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"[Disconnect] Error during cleanup: {ex.GetType().Name}: {ex.Message}");
+            }
         }
 
         public override void Continue(Response response, dynamic args)
