@@ -69,7 +69,9 @@ namespace Meadow.Debugging.DAP.Utilities
                                 Directory.CreateDirectory(directory);
                             }
 
-                            _logFile = File.CreateText(_logFilePath);
+                            // append: the log is reopened if something logs after Close (the process exit line),
+                            // and that must not wipe what was already written
+                            _logFile = new StreamWriter(_logFilePath, append: true);
                         }
 
                         string msg = string.Format(format, data);

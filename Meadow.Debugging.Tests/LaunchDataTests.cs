@@ -145,3 +145,33 @@ namespace Meadow.Debugging.Tests
         }
     }
 }
+
+
+namespace Meadow.Debugging.Tests
+{
+    public class DapLoggerTests
+    {
+        [Fact]
+        public void Logging_after_close_keeps_what_was_already_written()
+        {
+            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dap-logger-" + System.Guid.NewGuid() + ".log");
+            try
+            {
+                Meadow.Debugging.DAP.Utilities.DapLogger.LogFilePath = path;
+                Meadow.Debugging.DAP.Utilities.DapLogger.Log("first line");
+                Meadow.Debugging.DAP.Utilities.DapLogger.Close();
+                Meadow.Debugging.DAP.Utilities.DapLogger.Log("line after close");
+                Meadow.Debugging.DAP.Utilities.DapLogger.Close();
+
+                var text = System.IO.File.ReadAllText(path);
+                Assert.Contains("first line", text);
+                Assert.Contains("line after close", text);
+            }
+            finally
+            {
+                Meadow.Debugging.DAP.Utilities.DapLogger.LogFilePath = null;
+                try { System.IO.File.Delete(path); } catch { }
+            }
+        }
+    }
+}
