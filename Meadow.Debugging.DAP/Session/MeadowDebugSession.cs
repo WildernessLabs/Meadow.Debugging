@@ -361,6 +361,7 @@ namespace Meadow.Debugging.DAP.Session
                         catch (Exception ex)
                         {
                             Log($"[Launch] Debug server task error: {ex.GetType().Name}: {ex.Message}");
+                            DapLogger.Log("[Launch] debug server task exception: {0}", ex);
                             throw;
                         }
                     }, _ctsDeployMeadow.Token);
@@ -399,6 +400,7 @@ namespace Meadow.Debugging.DAP.Session
             {
                 errorMsg = ex.Message;
                 Log($"[Launch] CRITICAL ERROR: {ex.GetType().Name}: {errorMsg}");
+                DapLogger.Log("[Launch] exception: {0}", ex);
                 if (ex.InnerException != null)
                 {
                     Log($"[Launch] Inner exception: {ex.InnerException.GetType().Name}: {ex.InnerException.Message}");
