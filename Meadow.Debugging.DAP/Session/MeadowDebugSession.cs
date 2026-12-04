@@ -333,10 +333,6 @@ namespace Meadow.Debugging.DAP.Session
                     throw new InvalidOperationException($"Deployment/connection failed: {deployEx.Message}", deployEx);
                 }
 
-                // Notice an unplugged or reset device; nothing else reports it to the IDE.
-                _deviceWatcher = new DevicePortWatcher(launchOptions.Serial!, () => OnDeviceLost(launchOptions.Serial!), TimeSpan.FromSeconds(1));
-                _deviceWatcher.Start();
-
                 if (isDebugging)
                 {
                     _attachMode = true;
@@ -389,9 +385,8 @@ namespace Meadow.Debugging.DAP.Session
                         throw new InvalidOperationException($"Debug session start failed: {sessionEx.Message}", sessionEx);
                     }
                 }
-                else
-                {
-                }
+
+                StartDeviceWatcher(launchOptions.Serial!);
 
                 SendResponse(response);
                 return;
@@ -1084,6 +1079,18 @@ namespace Meadow.Debugging.DAP.Session
                     _eventEmitter.EmitOutput(OutputCategory.Console, data);
                 }
             }
+        }
+
+        /// <summary>
+        /// Watches for an unplugged device. Started only once the debug session is up: a Meadow drops its
+        /// USB port for a few seconds whenever it restarts the runtime (deploy, debug start), which must
+        /// not look like device loss. A real unplug is permanent, hence the long tolerance.
+        /// </summary>
+        private void StartDeviceWatcher(string port)
+        {
+            _deviceWatcher?.Dispose();
+            _deviceWatcher = new DevicePortWatcher(port, () => OnDeviceLost(port), TimeSpan.FromSeconds(1), requiredMisses: 8);
+            _deviceWatcher.Start();
         }
 
         private void OnDeviceLost(string port)
