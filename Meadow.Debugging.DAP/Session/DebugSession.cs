@@ -75,15 +75,9 @@ namespace Meadow.Debugging.DAP.Session
                         break;
 
                     case "launch":
-                        try
-                        {
-                            Task launchTask = Launch(response, args);
-                            launchTask.GetAwaiter().GetResult();
-                        }
-                        catch (Exception ex)
-                        {
-                            try { DapLogger.Log("LAUNCH EXCEPTION: {0}: {1}", ex.GetType().Name, ex.Message); } catch { }
-                        }
+                        // Launch can take minutes (deploy), so it must not block the read loop:
+                        // disconnect, pause and breakpoint requests have to stay serviceable.
+                        _ = RunLaunchAsync(response, args);
                         break;
 
                     case "attach":
@@ -164,6 +158,20 @@ namespace Meadow.Debugging.DAP.Session
             if (command == "disconnect")
             {
                 Stop();
+            }
+        }
+
+        private async Task RunLaunchAsync(Response response, dynamic args)
+        {
+            try
+            {
+                await Launch(response, args).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                DapLogger.Log("LAUNCH EXCEPTION: {0}: {1}", ex.GetType().Name, ex.Message);
+                // Ignored by SendMessage if Launch already responded.
+                SendErrorResponse(response, 3002, "Launch failed: {_reason}", new { _reason = ex.Message });
             }
         }
 

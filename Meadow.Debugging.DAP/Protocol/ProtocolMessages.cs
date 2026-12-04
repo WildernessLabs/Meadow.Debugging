@@ -76,6 +76,12 @@ namespace Meadow.Debugging.DAP.Protocol
         public string command = string.Empty;
         public ResponseBody? body;
 
+        /// <summary>
+        /// True once this response has been written. DAP allows exactly one response per request.
+        /// </summary>
+        [JsonIgnore]
+        public bool Sent;
+
         public Response()
         {
         }

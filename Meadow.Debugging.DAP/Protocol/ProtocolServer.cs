@@ -203,6 +203,17 @@ namespace Meadow.Debugging.DAP.Protocol
         {
             lock (_sendLock)
             {
+                if (message is Response sentResponse)
+                {
+                    // DAP allows exactly one response per request; drop any duplicate.
+                    if (sentResponse.Sent)
+                    {
+                        DapLogger.Log("Dropped duplicate response for '{0}' (request_seq {1})", sentResponse.command, sentResponse.request_seq);
+                        return;
+                    }
+                    sentResponse.Sent = true;
+                }
+
                 if (message.seq == 0)
                 {
                     message.seq = _sequenceNumber++;
