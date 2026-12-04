@@ -81,7 +81,7 @@ namespace Meadow.Debugging.DAP.Deployment
 
             _meadowConnection.DeviceMessageReceived += OnDeviceMessageReceived;
 
-            await _meadowConnection.WaitForMeadowAttach(_cancellationToken);
+            await AttachAsync(_meadowConnection);
 
             return _meadowConnection;
         }
@@ -113,7 +113,7 @@ namespace Meadow.Debugging.DAP.Deployment
             try
             {
                 _logger.LogInformation("Checking runtime state...");
-                await _meadowConnection.WaitForMeadowAttach(_cancellationToken);
+                await AttachAsync(_meadowConnection);
 
                 if (await _meadowConnection.IsRuntimeEnabled(_cancellationToken))
                 {
@@ -166,6 +166,17 @@ namespace Meadow.Debugging.DAP.Deployment
                     _meadowConnection.FileWriteProgress -= OnFileWriteProgress;
                 }
             }
+        }
+
+        /// <summary>
+        /// Opens the port and probes the device so it answers. WaitForMeadowAttach on its own only waits
+        /// passively for the device to speak, which never happens when the running app is quiet.
+        /// This mirrors what the Meadow CLI does before every device command.
+        /// </summary>
+        private async Task AttachAsync(IMeadowConnection connection)
+        {
+            await connection.Attach(_cancellationToken);
+            await connection.WaitForMeadowAttach(_cancellationToken);
         }
 
         private void OnFileWriteProgress(object? sender, (string fileName, long completed, long total) e)
