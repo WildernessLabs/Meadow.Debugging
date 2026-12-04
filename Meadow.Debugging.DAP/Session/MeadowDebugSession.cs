@@ -404,15 +404,11 @@ namespace Meadow.Debugging.DAP.Session
                 if (message.StartsWith("stdout") || message.StartsWith("info"))
                 {
                     // This appears in blue as it is from "Meadow"
-                    var spliter = message.Split(':');
-                    if (spliter.Length > 1)
+                    // Strip only the leading "stdout:" / "info:" tag; later colons (e.g. timestamps) are content.
+                    var colon = message.IndexOf(':');
+                    if (colon >= 0)
                     {
-                        string output = string.Empty;
-
-                        for (int i = 1; i < spliter.Length; i++)
-                        {
-                            output += spliter[i];
-                        }
+                        var output = message.Substring(colon + 1);
                         _eventEmitter.EmitOutput(OutputCategory.Meadow, output + Environment.NewLine);
                     }
                 }
@@ -1051,7 +1047,7 @@ namespace Meadow.Debugging.DAP.Session
                 else
                 {
                     // This appears in the "Console" tab
-                    _eventEmitter.EmitOutput(OutputCategory.Console, data + Environment.NewLine);
+                    _eventEmitter.EmitOutput(OutputCategory.Console, data);
                 }
             }
         }
