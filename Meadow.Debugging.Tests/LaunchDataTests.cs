@@ -36,3 +36,22 @@ namespace Meadow.Debugging.Tests
         }
     }
 }
+
+namespace Meadow.Debugging.Tests
+{
+    public class LaunchPropertyKeysTests
+    {
+        [Theory]
+        [InlineData("vscode", "vscode")]
+        [InlineData("VisualStudio", "visualstudio")]
+        [InlineData("vs", "visualstudio")]
+        [InlineData("Rider", "rider")]
+        [InlineData("JetBrains Rider", "rider")]
+        [InlineData("something-new", "vscode")]
+        [InlineData(null, "vscode")]
+        public void ForClient_maps_the_client_id(string? clientId, string expected)
+        {
+            Assert.Equal(expected, Meadow.Debugging.DAP.Utilities.LaunchPropertyKeys.ForClient(clientId).Name);
+        }
+    }
+}

@@ -76,14 +76,16 @@ namespace Meadow.Debugging.DAP.Session
         private const int CONFIGURATION_DONE_TIMEOUT = 10000;
 
         private IDebugEventEmitter _eventEmitter;
-        private readonly LaunchPropertyKeys _launchPropertyKeys;
+        private LaunchPropertyKeys _launchPropertyKeys;
+        private readonly bool _launchKeysExplicit;
 
         /// <summary>
         /// Creates a new MeadowDebugSession.
         /// </summary>
-        /// <param name="launchPropertyKeys">The property keys for parsing launch configuration</param>
+        /// <param name="launchPropertyKeys">The property keys for parsing launch configuration. When null they are chosen from the client's initialize 'clientID'.</param>
         public MeadowDebugSession(LaunchPropertyKeys? launchPropertyKeys = null) : base()
         {
+            _launchKeysExplicit = launchPropertyKeys != null;
             _launchPropertyKeys = launchPropertyKeys ?? LaunchPropertyKeys.VSCode;
 
             // Create the event emitter - it needs 'this' as the ProtocolServer,
@@ -214,6 +216,13 @@ namespace Meadow.Debugging.DAP.Session
 
         public override void Initialize(Response response, dynamic args)
         {
+            var clientId = GetString(args, "clientID");
+            if (!_launchKeysExplicit)
+            {
+                _launchPropertyKeys = LaunchPropertyKeys.ForClient(clientId);
+            }
+            LogClient(clientId, GetString(args, "clientName"));
+
             OperatingSystem os = Environment.OSVersion;
             if (os.Platform != PlatformID.MacOSX && os.Platform != PlatformID.Unix && os.Platform != PlatformID.Win32NT)
             {
@@ -1046,6 +1055,11 @@ namespace Meadow.Debugging.DAP.Session
                     // Exception setting exception breakpoints, but don't crash
                 }
             }
+        }
+
+        private void LogClient(string? clientId, string? clientName)
+        {
+            DapLogger.Log("client: id='{0}' name='{1}' launch keys='{2}'", clientId ?? "", clientName ?? "", _launchPropertyKeys.Name);
         }
 
         private void SendOutput(string category, string data)

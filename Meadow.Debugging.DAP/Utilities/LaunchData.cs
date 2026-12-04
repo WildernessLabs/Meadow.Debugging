@@ -234,13 +234,40 @@ namespace Meadow.Debugging.DAP.Utilities
         public string SkipDeploy { get; set; } = "skipDeploy";
 
         /// <summary>
+        /// Name of the client these keys belong to (used for logging).
+        /// </summary>
+        public string Name { get; set; } = "vscode";
+
+        /// <summary>
         /// Default VSCode property keys.
         /// </summary>
-        public static LaunchPropertyKeys VSCode => new LaunchPropertyKeys();
+        public static LaunchPropertyKeys VSCode => new LaunchPropertyKeys { Name = "vscode" };
 
         /// <summary>
         /// Default Visual Studio property keys (same as VSCode for now).
         /// </summary>
-        public static LaunchPropertyKeys VisualStudio => new LaunchPropertyKeys();
+        public static LaunchPropertyKeys VisualStudio => new LaunchPropertyKeys { Name = "visualstudio" };
+
+        /// <summary>
+        /// Default Rider property keys (same as VSCode for now).
+        /// </summary>
+        public static LaunchPropertyKeys Rider => new LaunchPropertyKeys { Name = "rider" };
+
+        /// <summary>
+        /// Picks the keys for a client from the DAP 'clientID' (or a --client= value).
+        /// Matching is lenient because each IDE reports its own identifier; unknown clients get the VSCode keys.
+        /// </summary>
+        public static LaunchPropertyKeys ForClient(string? clientId)
+        {
+            var id = (clientId ?? string.Empty).Trim().ToLowerInvariant();
+
+            if (id.Contains("rider") || id.Contains("jetbrains") || id.Contains("intellij"))
+                return Rider;
+
+            if (id.Contains("visualstudio") || id == "vs" || id.StartsWith("vs2") || id.Contains("vs_") || id.Contains("vs-"))
+                return VisualStudio;
+
+            return VSCode;
+        }
     }
 }

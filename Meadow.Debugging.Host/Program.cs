@@ -20,6 +20,7 @@ namespace VSCodeDebug
 
         private static bool trace_requests;
         private static bool trace_responses;
+        private static string? client_override;
 
         private static async Task Main(string[] argv)
         {
@@ -53,6 +54,11 @@ namespace VSCodeDebug
                             {
                                 port = DEFAULT_PORT;
                             }
+                        }
+                        else if (a.StartsWith("--client="))
+                        {
+                            // vscode | vs | rider: forces the launch property keys instead of using the initialize clientID
+                            client_override = a.Substring("--client=".Length);
                         }
                         else if (a.StartsWith("--log-file="))
                         {
@@ -89,7 +95,7 @@ namespace VSCodeDebug
 
         private static async Task RunSession(Stream inputStream, Stream outputStream)
         {
-            var debugSession = new MeadowDebugSession(LaunchPropertyKeys.VSCode);
+            var debugSession = new MeadowDebugSession(client_override == null ? null : LaunchPropertyKeys.ForClient(client_override));
             debugSession.TRACE = trace_requests;
             debugSession.TRACE_RESPONSE = trace_responses;
             await debugSession.Start(inputStream, outputStream);
