@@ -80,3 +80,40 @@ namespace Meadow.Debugging.Tests
         }
     }
 }
+
+
+namespace Meadow.Debugging.Tests
+{
+    public class LogFilterTests
+    {
+        private static string? Filter(string message, bool shuttingDown)
+            => Meadow.Debugging.DAP.Session.MeadowDebugSession.FilterLogMessage(message, shuttingDown);
+
+        [Fact]
+        public void Stack_traces_are_cut_from_user_visible_messages()
+        {
+            var result = Filter("Something failed.\nStackTrace:\n   at Foo.Bar()", false);
+            Assert.Equal("Something failed.", result);
+        }
+
+        [Fact]
+        public void Cancellation_noise_is_dropped_while_shutting_down()
+        {
+            Assert.Null(Filter("Operation Cancelled", true));
+            Assert.Null(Filter("Error receiving data from Visual Studio.\nError: The operation was canceled.\nStackTrace:\n   at X", true));
+        }
+
+        [Fact]
+        public void Cancellation_messages_are_kept_when_not_shutting_down()
+        {
+            Assert.Equal("Operation Cancelled", Filter("Operation Cancelled", false));
+        }
+
+        [Fact]
+        public void Normal_messages_pass_through_and_blank_ones_are_dropped()
+        {
+            Assert.Equal("Found Meadow with OS v2.3.0.2", Filter("Found Meadow with OS v2.3.0.2", true));
+            Assert.Null(Filter("   ", false));
+        }
+    }
+}

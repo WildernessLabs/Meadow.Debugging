@@ -423,8 +423,50 @@ namespace Meadow.Debugging.DAP.Session
             Terminate("Launch failed.");
         }
 
+        /// <summary>
+        /// Cleans a log line before it is shown to the user: stack traces are cut (the full text goes to the
+        /// adapter log instead) and cancellation noise is dropped while the session is shutting down.
+        /// Returns null when the line should not be shown at all.
+        /// </summary>
+        public static string? FilterLogMessage(string message, bool shuttingDown)
+        {
+            var traceIndex = message.IndexOf("StackTrace:", StringComparison.Ordinal);
+            if (traceIndex >= 0)
+            {
+                DapLogger.Log("[log] {0}", message);
+                message = message.Substring(0, traceIndex).TrimEnd();
+            }
+
+            if (shuttingDown &&
+                (message.Contains("Operation Cancelled", StringComparison.OrdinalIgnoreCase) ||
+                 message.Contains("operation was canceled", StringComparison.OrdinalIgnoreCase)))
+            {
+                return null;
+            }
+
+            return string.IsNullOrWhiteSpace(message) ? null : message;
+        }
+
+        private bool IsShuttingDown
+        {
+            get
+            {
+                lock (_cleanupLock)
+                {
+                    return _cleanupTask != null;
+                }
+            }
+        }
+
         private void Log(string message)
         {
+            var filtered = FilterLogMessage(message, IsShuttingDown);
+            if (filtered == null)
+            {
+                return;
+            }
+            message = filtered;
+
             if (_previousLogMessage != message)
             {
                 if (message.StartsWith("stdout") || message.StartsWith("info"))
