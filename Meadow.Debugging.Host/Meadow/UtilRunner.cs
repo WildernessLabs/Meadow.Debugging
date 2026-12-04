@@ -43,7 +43,7 @@ namespace VsCodeMeadowUtil
 				responseObject = command switch
 				{
 					"version" => Version(),
-					"devices" => AllDevices().Result,
+					"devices" => AllDevices().GetAwaiter().GetResult(),
 					_ => Version()
 				};
 
@@ -60,7 +60,13 @@ namespace VsCodeMeadowUtil
 			}
 			catch (Exception ex)
 			{
+				// callers parse stdout as JSON, so report the failure the same way instead of printing nothing
 				response.Error = ex.Message;
+				Console.WriteLine(Newtonsoft.Json.JsonConvert.SerializeObject(response,
+					Newtonsoft.Json.Formatting.None, new Newtonsoft.Json.JsonSerializerSettings
+					{
+						NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore,
+					}));
 			}
         }
 

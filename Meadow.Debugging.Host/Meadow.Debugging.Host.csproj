@@ -2,6 +2,7 @@
 
 	<PropertyGroup>
 		<TargetFramework>net8.0</TargetFramework>
+		<RollForward>Major</RollForward>
 		<LangVersion>10.0</LangVersion>
 		<OutputType>Exe</OutputType>
 		<AssemblyName>meadow-debugging</AssemblyName>
