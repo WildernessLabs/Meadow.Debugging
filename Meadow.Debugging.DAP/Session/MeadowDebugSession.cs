@@ -341,6 +341,16 @@ namespace Meadow.Debugging.DAP.Session
                 {
                     _attachMode = true;
 
+                    // The port only links the two ends of the tunnel inside this process, so any free port will do.
+                    // Fall back when the configured one cannot be bound (taken by another program, or blocked).
+                    var debugPort = launchOptions.DebugPort;
+                    if (!DapUtilities.IsPortAvailable(debugPort))
+                    {
+                        var freePort = DapUtilities.FindFreePort(debugPort);
+                        Log($"Debug port {debugPort} is not available, using {freePort} instead.");
+                        debugPort = freePort;
+                    }
+
                     // Let the client finish sending its breakpoints (configurationDone) before the
                     // debugger connects and the app starts, so startup breakpoints are not missed.
                     // Timeout so clients that never send it still work.
@@ -356,7 +366,7 @@ namespace Meadow.Debugging.DAP.Session
                     {
                         try
                         {
-                            return await meadowConnection!.StartDebuggingSession(launchOptions.DebugPort, logger, _ctsDeployMeadow.Token, "DAP");
+                            return await meadowConnection!.StartDebuggingSession(debugPort, logger, _ctsDeployMeadow.Token, "DAP");
                         }
                         catch (Exception ex)
                         {
@@ -371,7 +381,7 @@ namespace Meadow.Debugging.DAP.Session
 
                     try
                     {
-                        Connect(address, launchOptions.DebugPort);
+                        Connect(address, debugPort);
                     }
                     catch (Exception connectEx)
                     {

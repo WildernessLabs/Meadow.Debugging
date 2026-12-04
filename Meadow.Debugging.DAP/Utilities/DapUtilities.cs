@@ -137,6 +137,28 @@ namespace Meadow.Debugging.DAP.Utilities
         }
 
         /// <summary>
+        /// Whether a loopback listener can currently be bound to the port.
+        /// </summary>
+        public static bool IsPortAvailable(int port)
+        {
+            TcpListener? l = null;
+            try
+            {
+                l = new TcpListener(IPAddress.Loopback, port);
+                l.Start();
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            finally
+            {
+                l?.Stop();
+            }
+        }
+
+        /// <summary>
         /// Find a free socket port.
         /// </summary>
         public static int FindFreePort(int fallback)

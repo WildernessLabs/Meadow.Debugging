@@ -55,3 +55,28 @@ namespace Meadow.Debugging.Tests
         }
     }
 }
+
+
+namespace Meadow.Debugging.Tests
+{
+    public class PortTests
+    {
+        [Fact]
+        public void IsPortAvailable_is_false_for_a_port_that_is_in_use()
+        {
+            using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+
+            Assert.False(Meadow.Debugging.DAP.Utilities.DapUtilities.IsPortAvailable(port));
+        }
+
+        [Fact]
+        public void FindFreePort_returns_a_port_that_can_be_bound()
+        {
+            var port = Meadow.Debugging.DAP.Utilities.DapUtilities.FindFreePort(0);
+            Assert.True(port > 0);
+            Assert.True(Meadow.Debugging.DAP.Utilities.DapUtilities.IsPortAvailable(port));
+        }
+    }
+}
