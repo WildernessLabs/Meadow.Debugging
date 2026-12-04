@@ -185,10 +185,13 @@ namespace Meadow.Debugging.DAP.Session
 
         public virtual void SetFunctionBreakpoints(Response response, dynamic arguments)
         {
+            // Not supported: still answer, otherwise the client waits forever.
+            SendResponse(response, new SetBreakpointsResponseBody());
         }
 
         public virtual void SetExceptionBreakpoints(Response response, dynamic arguments)
         {
+            SendResponse(response);
         }
 
         public abstract void SetBreakpoints(Response response, dynamic arguments);
