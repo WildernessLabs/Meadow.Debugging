@@ -809,6 +809,8 @@ namespace Meadow.Debugging.DAP.Session
                 var l = ConvertClientLineToDebugger(clientLines[i]);
                 if (!lin2.Contains(l))
                 {
+                    WarnAboutBreakpointWhileRunning();
+
                     var id = _nextBreakpointId++;
                     var bp = _session?.Breakpoints.Add(path, l);
                     if (bp != null)
@@ -825,6 +827,24 @@ namespace Meadow.Debugging.DAP.Session
             }
 
             SendResponse(response, new SetBreakpointsResponseBody(breakpoints));
+        }
+
+        private bool _warnedAboutRunningBreakpoint;
+
+        /// <summary>
+        /// Measured on a Meadow F7: inserting a breakpoint while the app is running stalls the runtime for
+        /// about two seconds, which can break timing sensitive code (a task cancelled inside an LED animation,
+        /// for example). It cannot be avoided from here, so tell the user once per session.
+        /// </summary>
+        private void WarnAboutBreakpointWhileRunning()
+        {
+            if (_suspended.IsSet || _warnedAboutRunningBreakpoint)
+            {
+                return;
+            }
+
+            _warnedAboutRunningBreakpoint = true;
+            SendOutput("console", "Note: adding a breakpoint while the app is running briefly stalls the Meadow runtime (about two seconds) and can disturb timing sensitive code. Setting breakpoints while stopped avoids this.\n");
         }
 
         public override void StackTrace(Response response, dynamic args)
