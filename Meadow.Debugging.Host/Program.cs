@@ -79,7 +79,11 @@ namespace VSCodeDebug
             {
                 // stdin/stdout
                 DapLogger.Log("waiting for debug protocol on stdin/stdout");
-                await RunSession(Console.OpenStandardInput(), Console.OpenStandardOutput());
+                // stdout carries the protocol, so grab the raw stream first and send anything
+                // the Meadow libraries print with Console.WriteLine to stderr instead.
+                var protocolOut = Console.OpenStandardOutput();
+                Console.SetOut(Console.Error);
+                await RunSession(Console.OpenStandardInput(), protocolOut);
             }
         }
 
