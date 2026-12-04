@@ -127,5 +127,14 @@ namespace Meadow.Debugging.Tests
             var initialized = client.Event("initialized");
             Assert.False(initialized.ContainsKey("body"));
         }
+
+        [Fact]
+        public void Pause_is_refused_with_a_clear_error_instead_of_wedging_the_session()
+        {
+            using var client = new DapClient();
+            var response = client.Call("pause", new { threadId = 1 });
+            Assert.False((bool)response["success"]!);
+            Assert.Contains("not supported", (string)response["message"]!);
+        }
     }
 }

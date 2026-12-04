@@ -41,7 +41,6 @@ namespace Meadow.Debugging.DAP.Session
         // quick stop can never be lost or leave a stale signal behind.
         private readonly ManualResetEventSlim _suspended = new ManualResetEventSlim(true);
         private const int SUSPEND_WAIT_MS = 5000;
-        private volatile bool _pauseRequested;
         private readonly object _lock = new object();
         private Mono.Debugging.Soft.SoftDebuggerSession? _session;
         private volatile bool _debuggeeKilled = true;
@@ -111,6 +110,8 @@ namespace Meadow.Debugging.DAP.Session
 
             _session.ExceptionHandler = ex =>
             {
+                // Still treated as handled, but never silently: this is where debugger failures surface.
+                DapLogger.Log("[debugger] handled exception: {0}", ex);
                 return true;
             };
 
@@ -120,14 +121,15 @@ namespace Meadow.Debugging.DAP.Session
 
             _session.TargetStopped += (sender, e) =>
             {
+                DapLogger.Log(TRACE, "[event] TargetStopped");
                 Stopped();
-                SendEvent(CreateStoppedEvent(_pauseRequested ? "pause" : "step", e.Thread));
-                _pauseRequested = false;
+                SendEvent(CreateStoppedEvent("step", e.Thread));
                 _suspended.Set();
             };
 
             _session.TargetHitBreakpoint += (sender, e) =>
             {
+                DapLogger.Log(TRACE, "[event] TargetHitBreakpoint");
                 Stopped();
                 SendEvent(CreateStoppedEvent("breakpoint", e.Thread));
                 _suspended.Set();
@@ -159,6 +161,7 @@ namespace Meadow.Debugging.DAP.Session
 
             _session.TargetStarted += (sender, e) =>
             {
+                DapLogger.Log(TRACE, "[event] TargetStarted");
                 _suspended.Reset();
                 _activeFrame = null;
             };
@@ -181,6 +184,7 @@ namespace Meadow.Debugging.DAP.Session
 
             _session.TargetInterrupted += (sender, e) =>
             {
+                DapLogger.Log(TRACE, "[event] TargetInterrupted");
                 _suspended.Set();
             };
 
@@ -673,10 +677,10 @@ namespace Meadow.Debugging.DAP.Session
 
         public override void Pause(Response response, dynamic args)
         {
-            SendResponse(response);
-            // Only label the next stop as a pause if the target is actually running.
-            _pauseRequested = !_suspended.IsSet;
-            PauseDebugger();
+            // Measured on a Meadow F7 (OS 2.3.0.2): vm.Suspend() never completes, and because the soft debugger
+            // runs it on the session's single operation thread, the whole session then stops delivering events
+            // (even breakpoint hits) until disconnect. Refuse the request instead of wedging the session.
+            SendErrorResponse(response, 3016, "Pause is not supported by the Meadow runtime. Set a breakpoint instead.", null, true);
         }
 
         public override void SetExceptionBreakpoints(Response response, dynamic args)
@@ -1355,8 +1359,12 @@ namespace Meadow.Debugging.DAP.Session
         {
             lock (_lock)
             {
+                DapLogger.Log(TRACE, "[pause] session={0} isRunning={1} hasExited={2}", _session != null, _session?.IsRunning, _session?.HasExited);
                 if (_session != null && _session.IsRunning)
+                {
                     _session.Stop();
+                    DapLogger.Log(TRACE, "[pause] Stop() returned");
+                }
             }
         }
 
