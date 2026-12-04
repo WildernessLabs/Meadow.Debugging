@@ -63,6 +63,12 @@ namespace Meadow.Debugging.DAP.Utilities
                     {
                         if (_logFile == null)
                         {
+                            var directory = Path.GetDirectoryName(_logFilePath);
+                            if (!string.IsNullOrEmpty(directory))
+                            {
+                                Directory.CreateDirectory(directory);
+                            }
+
                             _logFile = File.CreateText(_logFilePath);
                         }
 
