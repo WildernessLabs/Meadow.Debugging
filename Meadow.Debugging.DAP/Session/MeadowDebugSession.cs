@@ -787,11 +787,11 @@ namespace Meadow.Debugging.DAP.Session
             ThreadInfo? thread = DebuggerActiveThread();
             if (thread != null && thread.Id != threadReference)
             {
-                thread = FindThread(threadReference);
-                if (thread != null)
-                {
-                    thread.SetActive();
-                }
+                // Only the thread that stopped can be inspected. Measured on a Meadow F7: asking for the
+                // frames of another thread blocks inside the soft debugger and wedges the whole session
+                // (no further stops are delivered), because the runtime does not really suspend it.
+                SendResponse(response, new StackTraceResponseBody(new List<Protocol.StackFrame>(), 0));
+                return;
             }
 
             var stackFrames = new List<Protocol.StackFrame>();
