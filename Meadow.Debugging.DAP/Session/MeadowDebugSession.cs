@@ -64,6 +64,10 @@ namespace Meadow.Debugging.DAP.Session
         private DebuggingServer? _meadowDebuggingServer;
         private string _previousLogMessage = string.Empty;
 
+        // Completed when the client sends configurationDone (all breakpoints have been sent).
+        private readonly TaskCompletionSource<bool> _configurationDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        private const int CONFIGURATION_DONE_TIMEOUT = 10000;
+
         private IDebugEventEmitter _eventEmitter;
         private readonly LaunchPropertyKeys _launchPropertyKeys;
 
@@ -210,7 +214,7 @@ namespace Meadow.Debugging.DAP.Session
 
             SendResponse(response, new Capabilities()
             {
-                supportsConfigurationDoneRequest = false,
+                supportsConfigurationDoneRequest = true,
                 supportsFunctionBreakpoints = false,
                 supportsConditionalBreakpoints = false,
                 supportsEvaluateForHovers = false,
@@ -314,6 +318,11 @@ namespace Meadow.Debugging.DAP.Session
                 if (isDebugging)
                 {
                     _attachMode = true;
+
+                    // Let the client finish sending its breakpoints (configurationDone) before the
+                    // debugger connects and the app starts, so startup breakpoints are not missed.
+                    // Timeout so clients that never send it still work.
+                    await Task.WhenAny(_configurationDone.Task, Task.Delay(CONFIGURATION_DONE_TIMEOUT, _ctsDeployMeadow.Token));
 
                     // Start the debugging session in a background task.
                     // StartDebuggingSession internally:
@@ -424,6 +433,12 @@ namespace Meadow.Debugging.DAP.Session
                 _debuggeeExecuting = true;
                 _session?.Run(new Mono.Debugging.Soft.SoftDebuggerStartInfo(args), _debuggerSessionOptions);
             }
+        }
+
+        public override void ConfigurationDone(Response response, dynamic args)
+        {
+            _configurationDone.TrySetResult(true);
+            SendResponse(response);
         }
 
         public override void Attach(Response response, dynamic args)

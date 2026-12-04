@@ -81,6 +81,10 @@ namespace Meadow.Debugging.DAP.Session
                         _ = RunLaunchAsync(response, args);
                         break;
 
+                    case "configurationDone":
+                        ConfigurationDone(response, args);
+                        break;
+
                     case "attach":
                         Attach(response, args);
                         break;
@@ -174,6 +178,11 @@ namespace Meadow.Debugging.DAP.Session
                 // Ignored by SendMessage if Launch already responded.
                 SendErrorResponse(response, 3002, "Launch failed: {_reason}", new { _reason = ex.Message });
             }
+        }
+
+        public virtual void ConfigurationDone(Response response, dynamic arguments)
+        {
+            SendResponse(response);
         }
 
         public abstract void Initialize(Response response, dynamic args);
