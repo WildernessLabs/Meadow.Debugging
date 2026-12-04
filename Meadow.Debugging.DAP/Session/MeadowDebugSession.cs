@@ -66,6 +66,8 @@ namespace Meadow.Debugging.DAP.Session
         private MeadowDeployer? _meadowDeployer;
         private DebuggingServer? _meadowDebuggingServer;
         private string _previousLogMessage = string.Empty;
+        private DevicePortWatcher? _deviceWatcher;
+        private volatile bool _deviceLost;
         private readonly object _cleanupLock = new object();
         private Task? _cleanupTask;
 
@@ -322,6 +324,10 @@ namespace Meadow.Debugging.DAP.Session
                     throw new InvalidOperationException($"Deployment/connection failed: {deployEx.Message}", deployEx);
                 }
 
+                // Notice an unplugged or reset device; nothing else reports it to the IDE.
+                _deviceWatcher = new DevicePortWatcher(launchOptions.Serial!, () => OnDeviceLost(launchOptions.Serial!), TimeSpan.FromSeconds(1));
+                _deviceWatcher.Start();
+
                 if (isDebugging)
                 {
                     _attachMode = true;
@@ -521,6 +527,15 @@ namespace Meadow.Debugging.DAP.Session
                     Log($"[Disconnect] Exception cancelling deploy: {ex.GetType().Name}: {ex.Message}");
                 }
 
+                _deviceWatcher?.Dispose();
+                _deviceWatcher = null;
+
+                if (_deviceLost && _meadowDeployer != null)
+                {
+                    // The device is gone: do not try to talk to it.
+                    _meadowDeployer.SkipRuntimeDisable = true;
+                }
+
                 // Critical: Resume device first while everything is still running
                 if (_attachMode)
                 {
@@ -532,7 +547,10 @@ namespace Meadow.Debugging.DAP.Session
                             {
                                 _breakpoints.Clear();
                                 _session.Breakpoints.Clear();
-                                _session.Continue();
+                                if (!_deviceLost)
+                                {
+                                    _session.Continue();
+                                }
                             }
                             catch (Exception ex)
                             {
@@ -1050,6 +1068,19 @@ namespace Meadow.Debugging.DAP.Session
                     _eventEmitter.EmitOutput(OutputCategory.Console, data);
                 }
             }
+        }
+
+        private void OnDeviceLost(string port)
+        {
+            _deviceLost = true;
+            Log($"Meadow device on {port} was disconnected, ending the debug session.");
+
+            lock (_cleanupLock)
+            {
+                _cleanupTask ??= Task.Run(CleanupAsync);
+            }
+
+            Terminate("device lost");
         }
 
         private void Terminate(string reason)

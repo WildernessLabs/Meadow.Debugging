@@ -31,6 +31,11 @@ namespace Meadow.Debugging.DAP.Deployment
         public string PortName { get; }
 
         /// <summary>
+        /// Set when the device has disappeared, so disposing does not try to talk to it.
+        /// </summary>
+        public bool SkipRuntimeDisable { get; set; }
+
+        /// <summary>
         /// Create a new MeadowDeployer.
         /// </summary>
         /// <param name="callbacks">Callbacks for deployment events</param>
@@ -189,15 +194,21 @@ namespace Meadow.Debugging.DAP.Deployment
                     {
                         _meadowConnection.FileWriteProgress -= OnFileWriteProgress;
                         _meadowConnection.DeviceMessageReceived -= OnDeviceMessageReceived;
-                        try
+                        if (!SkipRuntimeDisable)
                         {
-                            // Own short timeout: the session token may already be cancelled.
-                            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                            _meadowConnection.RuntimeDisable(cts.Token).GetAwaiter().GetResult();
-                        }
-                        catch
-                        {
-                            // Ignore errors during cleanup
+                            try
+                            {
+                                // Own short timeout: the session token may already be cancelled. The wait is
+                                // bounded because HCom can block forever on a port that has gone away.
+                                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                                var connection = _meadowConnection;
+                                var disable = Task.Run(() => connection.RuntimeDisable(cts.Token));
+                                disable.Wait(TimeSpan.FromSeconds(6));
+                            }
+                            catch
+                            {
+                                // Ignore errors during cleanup
+                            }
                         }
 
                         try
