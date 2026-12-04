@@ -97,5 +97,26 @@ namespace Meadow.Debugging.Tests
             client.Call("disconnect");
             Assert.True(client.SessionTask.Wait(3000), "Session should stop after disconnect");
         }
+
+        [Fact]
+        public void Continue_reports_all_threads_continued()
+        {
+            using var client = new DapClient();
+            var response = client.Call("continue", new { threadId = 1 });
+            Assert.True((bool)response["success"]!);
+            Assert.True((bool)response["body"]!["allThreadsContinued"]!);
+        }
+
+        [Fact]
+        public void StackTrace_and_variables_answer_without_a_target()
+        {
+            using var client = new DapClient();
+            var stack = client.Call("stackTrace", new { threadId = 1 });
+            Assert.True((bool)stack["success"]!);
+            Assert.Empty(stack["body"]!["stackFrames"]!);
+
+            var vars = client.Call("variables", new { variablesReference = 1000 });
+            Assert.True((bool)vars["success"]!);
+        }
     }
 }

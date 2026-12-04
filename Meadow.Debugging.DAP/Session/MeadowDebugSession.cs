@@ -37,8 +37,10 @@ namespace Meadow.Debugging.DAP.Session
             ".hx"
         };
 
-        private AutoResetEvent _resumeEvent = new AutoResetEvent(false);
-        private bool _debuggeeExecuting = false;
+        // Set while the target is suspended (or not running yet); reset BEFORE every resume so a
+        // quick stop can never be lost or leave a stale signal behind.
+        private readonly ManualResetEventSlim _suspended = new ManualResetEventSlim(true);
+        private const int SUSPEND_WAIT_MS = 5000;
         private readonly object _lock = new object();
         private Mono.Debugging.Soft.SoftDebuggerSession? _session;
         private volatile bool _debuggeeKilled = true;
@@ -115,14 +117,14 @@ namespace Meadow.Debugging.DAP.Session
             {
                 Stopped();
                 SendEvent(CreateStoppedEvent("step", e.Thread));
-                _resumeEvent.Set();
+                _suspended.Set();
             };
 
             _session.TargetHitBreakpoint += (sender, e) =>
             {
                 Stopped();
                 SendEvent(CreateStoppedEvent("breakpoint", e.Thread));
-                _resumeEvent.Set();
+                _suspended.Set();
             };
 
             _session.TargetExceptionThrown += (sender, e) =>
@@ -134,7 +136,7 @@ namespace Meadow.Debugging.DAP.Session
                     _exception = ex.Instance;
                     SendEvent(CreateStoppedEvent("exception", e.Thread, ex.Message));
                 }
-                _resumeEvent.Set();
+                _suspended.Set();
             };
 
             _session.TargetUnhandledException += (sender, e) =>
@@ -146,11 +148,12 @@ namespace Meadow.Debugging.DAP.Session
                     _exception = ex.Instance;
                     SendEvent(CreateStoppedEvent("exception", e.Thread, ex.Message));
                 }
-                _resumeEvent.Set();
+                _suspended.Set();
             };
 
             _session.TargetStarted += (sender, e) =>
             {
+                _suspended.Reset();
                 _activeFrame = null;
             };
 
@@ -167,12 +170,12 @@ namespace Meadow.Debugging.DAP.Session
 
                 Terminate("target exited");
 
-                _resumeEvent.Set();
+                _suspended.Set();
             };
 
             _session.TargetInterrupted += (sender, e) =>
             {
-                _resumeEvent.Set();
+                _suspended.Set();
             };
 
             _session.TargetEvent += (sender, e) =>
@@ -421,23 +424,6 @@ namespace Meadow.Debugging.DAP.Session
             }
         }
 
-        private void Connect(LaunchData options, IPAddress address, int port)
-        {
-            lock (_lock)
-            {
-                _debuggeeKilled = false;
-
-                var args = new Mono.Debugging.Soft.SoftDebuggerConnectArgs(options.GetBuildProperty("AssemblyName", "") ?? "", address, port)
-                {
-                    MaxConnectionAttempts = MAX_CONNECTION_ATTEMPTS,
-                    TimeBetweenConnectionAttempts = CONNECTION_ATTEMPT_INTERVAL
-                };
-
-                _debuggeeExecuting = true;
-                _session?.Run(new Mono.Debugging.Soft.SoftDebuggerStartInfo(args), _debuggerSessionOptions);
-            }
-        }
-
         public override void ConfigurationDone(Response response, dynamic args)
         {
             _configurationDone.TrySetResult(true);
@@ -546,7 +532,6 @@ namespace Meadow.Debugging.DAP.Session
                         {
                             try
                             {
-                                _debuggeeExecuting = true;
                                 _breakpoints.Clear();
                                 _session.Breakpoints.Clear();
                                 _session.Continue();
@@ -636,57 +621,32 @@ namespace Meadow.Debugging.DAP.Session
         public override void Continue(Response response, dynamic args)
         {
             WaitForSuspend();
-            SendResponse(response);
-            lock (_lock)
-            {
-                if (_session != null && !_session.IsRunning && !_session.HasExited)
-                {
-                    _session.Continue();
-                    _debuggeeExecuting = true;
-                }
-            }
+            SendResponse(response, new ContinueResponseBody());
+            Resume(() => _session!.Continue());
         }
 
         public override void Next(Response response, dynamic args)
         {
             WaitForSuspend();
+            ActivateThread(args);
             SendResponse(response);
-            lock (_lock)
-            {
-                if (_session != null && !_session.IsRunning && !_session.HasExited)
-                {
-                    _session.NextLine();
-                    _debuggeeExecuting = true;
-                }
-            }
+            Resume(() => _session!.NextLine());
         }
 
         public override void StepIn(Response response, dynamic args)
         {
             WaitForSuspend();
+            ActivateThread(args);
             SendResponse(response);
-            lock (_lock)
-            {
-                if (_session != null && !_session.IsRunning && !_session.HasExited)
-                {
-                    _session.StepLine();
-                    _debuggeeExecuting = true;
-                }
-            }
+            Resume(() => _session!.StepLine());
         }
 
         public override void StepOut(Response response, dynamic args)
         {
             WaitForSuspend();
+            ActivateThread(args);
             SendResponse(response);
-            lock (_lock)
-            {
-                if (_session != null && !_session.IsRunning && !_session.HasExited)
-                {
-                    _session.Finish();
-                    _debuggeeExecuting = true;
-                }
-            }
+            Resume(() => _session!.Finish());
         }
 
         public override void Pause(Response response, dynamic args)
@@ -790,7 +750,11 @@ namespace Meadow.Debugging.DAP.Session
             int maxLevels = GetInt(args, "levels", 10);
             int threadReference = GetInt(args, "threadId", 0);
 
-            WaitForSuspend();
+            if (!WaitForSuspend())
+            {
+                SendErrorResponse(response, 3015, "notStopped", null, false);
+                return;
+            }
 
             ThreadInfo? thread = DebuggerActiveThread();
             if (thread != null && thread.Id != threadReference)
@@ -883,7 +847,11 @@ namespace Meadow.Debugging.DAP.Session
                 return;
             }
 
-            WaitForSuspend();
+            if (!WaitForSuspend())
+            {
+                SendErrorResponse(response, 3015, "notStopped", null, false);
+                return;
+            }
             var variables = new List<Protocol.Variable>();
 
             ObjectValue[]? children;
@@ -1106,6 +1074,24 @@ namespace Meadow.Debugging.DAP.Session
             return new StoppedEvent((int)ti.Id, reason, text);
         }
 
+        /// <summary>
+        /// Makes the thread named by the request's threadId the active one, so stepping acts on it.
+        /// </summary>
+        private void ActivateThread(dynamic args)
+        {
+            int threadId = GetInt(args, "threadId", 0);
+            if (threadId == 0)
+            {
+                return;
+            }
+
+            var active = DebuggerActiveThread();
+            if (active == null || active.Id != threadId)
+            {
+                FindThread(threadId)?.SetActive();
+            }
+        }
+
         private ThreadInfo? FindThread(int threadReference)
         {
             if (_activeProcess != null)
@@ -1231,12 +1217,34 @@ namespace Meadow.Debugging.DAP.Session
 
         //-----------------------
 
-        private void WaitForSuspend()
+        /// <summary>
+        /// Waits (bounded) until the target is suspended. Returns false if it is still running.
+        /// </summary>
+        private bool WaitForSuspend()
         {
-            if (_debuggeeExecuting)
+            return _suspended.Wait(SUSPEND_WAIT_MS);
+        }
+
+        /// <summary>
+        /// Resumes the target. The suspended flag is cleared before the call so that a fast stop is not lost.
+        /// </summary>
+        private void Resume(Action action)
+        {
+            lock (_lock)
             {
-                _resumeEvent.WaitOne();
-                _debuggeeExecuting = false;
+                if (_session != null && !_session.IsRunning && !_session.HasExited)
+                {
+                    _suspended.Reset();
+                    try
+                    {
+                        action();
+                    }
+                    catch
+                    {
+                        _suspended.Set();
+                        throw;
+                    }
+                }
             }
         }
 
@@ -1277,6 +1285,7 @@ namespace Meadow.Debugging.DAP.Session
             lock (_lock)
             {
                 _debuggeeKilled = false;
+                _suspended.Reset();
 
                 var args0 = new Mono.Debugging.Soft.SoftDebuggerConnectArgs(string.Empty, address, port)
                 {
@@ -1285,8 +1294,6 @@ namespace Meadow.Debugging.DAP.Session
                 };
 
                 _session?.Run(new Mono.Debugging.Soft.SoftDebuggerStartInfo(args0), _debuggerSessionOptions);
-
-                _debuggeeExecuting = true;
             }
         }
 
@@ -1305,7 +1312,7 @@ namespace Meadow.Debugging.DAP.Session
             {
                 if (_session != null)
                 {
-                    _debuggeeExecuting = false;
+                    _suspended.Set();
 
                     if (!_session.HasExited)
                         _session.Exit();

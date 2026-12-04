@@ -83,6 +83,12 @@ namespace Meadow.Debugging.DAP.Protocol
         }
     }
 
+    public class ContinueResponseBody : ResponseBody
+    {
+        // The soft debugger always resumes the whole VM.
+        public bool allThreadsContinued { get; } = true;
+    }
+
     public class SetBreakpointsResponseBody : ResponseBody
     {
         public Breakpoint[] breakpoints { get; }
