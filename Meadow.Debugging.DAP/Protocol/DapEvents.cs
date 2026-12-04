@@ -20,7 +20,9 @@ namespace Meadow.Debugging.DAP.Protocol
             {
                 threadId = tid,
                 reason = reasn,
-                text = txt
+                text = txt,
+                // The soft debugger suspends the whole VM, so every thread is stopped.
+                allThreadsStopped = true
             })
         { }
     }

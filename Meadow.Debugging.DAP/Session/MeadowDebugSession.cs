@@ -41,6 +41,7 @@ namespace Meadow.Debugging.DAP.Session
         // quick stop can never be lost or leave a stale signal behind.
         private readonly ManualResetEventSlim _suspended = new ManualResetEventSlim(true);
         private const int SUSPEND_WAIT_MS = 5000;
+        private volatile bool _pauseRequested;
         private readonly object _lock = new object();
         private Mono.Debugging.Soft.SoftDebuggerSession? _session;
         private volatile bool _debuggeeKilled = true;
@@ -116,7 +117,8 @@ namespace Meadow.Debugging.DAP.Session
             _session.TargetStopped += (sender, e) =>
             {
                 Stopped();
-                SendEvent(CreateStoppedEvent("step", e.Thread));
+                SendEvent(CreateStoppedEvent(_pauseRequested ? "pause" : "step", e.Thread));
+                _pauseRequested = false;
                 _suspended.Set();
             };
 
@@ -652,6 +654,8 @@ namespace Meadow.Debugging.DAP.Session
         public override void Pause(Response response, dynamic args)
         {
             SendResponse(response);
+            // Only label the next stop as a pause if the target is actually running.
+            _pauseRequested = !_suspended.IsSet;
             PauseDebugger();
         }
 
