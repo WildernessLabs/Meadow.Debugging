@@ -1,0 +1,125 @@
+# Windows handoff: Visual Studio extension pass
+
+Read this first. It exists so you do not have to rebuild the context from the code. The work so far was done and device-tested on a Mac (VS Code only). Nothing here has run on Windows or inside Visual Studio yet: that is your job.
+
+## Your task
+
+1. Build everything, and run the adapter tests.
+2. Install the Visual Studio extension from branch `dap-vs-reliability` and debug a Meadow app on a real board.
+3. Work through the test plan below, fix what fails in the Visual Studio extension (and in the shared adapter if the cause is there), and record results at the end of this file.
+
+## Repositories, branches and layout
+
+All repos must sit side by side in one folder (the VS extension csproj uses `..\..\Meadow.Debugging` and `..\..\Meadow.CLI`).
+
+| Repo | Branch to use | Notes |
+|---|---|---|
+| Meadow.Debugging | `dap-fixes` | The shared adapter (this repo). `git submodule update --init --recursive` is required. |
+| Meadow.CLI | `dap-stability` | Based on `meadow-3.0`, NOT `develop`. Adapter needs commit "Pass the debugger name through to the active client". |
+| VS_Win_Meadow_Extension | `dap-vs-reliability` | Based on `origin/dominique-DAPRefactor`. Solution: `VS_Meadow_Extension.sln`. |
+| VSCode_Meadow_Extension | `dap-reliability` | Not needed on Windows, reference only. |
+
+`git fetch --all` then `git checkout <branch>` in each. Do not merge or push anything without asking the user. Do not edit Meadow.CLI without asking: if a CLI change looks necessary, say so and why.
+
+Prerequisites: .NET 8 SDK, Visual Studio 2022 with the "Visual Studio extension development" and ".NET desktop development" workloads, a Meadow F7 board (firmware 2.5.2.1 was used) on a COM port.
+
+## Build and test
+
+```
+dotnet build Meadow.Debugging.sln -c Debug -p:TargetIDE=none
+dotnet test Meadow.Debugging.Tests -p:TargetIDE=none
+```
+
+`TargetIDE=none` stops the Host project copying its output into the sibling IDE repos. Expect 50 passing tests. Then open `VS_Win_Meadow_Extension\VS_Meadow_Extension.sln` in VS 2022 and build; its csproj builds the adapter itself (`BuildDapAdapter` target) and copies it into `DapAdapter\` inside the VSIX. Run the extension with F5 into the Experimental Instance, or install the built `.vsix`.
+
+## How the pieces fit
+
+- The IDE never talks to the device. `meadow-debugging.exe` (the Host, `Meadow.Debugging.Host`) is the DAP adapter: it deploys, starts the runtime, connects the Mono soft debugger and translates to DAP over stdin/stdout.
+- Visual Studio launches it through its built-in Debug Adapter Host, registered in `VS_Meadow_Extension\MeadowDebugAdapter.pkgdef` (engine GUID `17F23ACB-...`, args in `AdapterArgs`). `MeadowDebuggerLaunchProvider.QueryDebugTargetsAsync` builds the launch JSON (project path, serial port, property file, `debugPort`, `debuggerName`).
+- Device list and port probing: `MeadowDeviceDiscovery`, refreshed by a 2 second timer and a `launchSettings.json` watcher in `MeadowDebuggerLaunchProvider`.
+
+## Logs (read these before guessing)
+
+- Adapter log, one file per session: `%LOCALAPPDATA%\WildernessLabs\DebugAdapterLogs\meadow-adapter-<time>.log` (newest 10 kept). It is written via the `--log-dir` option added on this branch. If the folder stays empty, the Debug Adapter Host did not expand or pass the argument: try the literal path via `--log-file=`.
+- The last lines of a good session look like: `C disconnect`, `E terminated`, `[host] ...` lines, `cleanup finished`, `[host] process exit`. A log that ends at `C disconnect` means the process was killed before cleanup (the device is then left with its runtime ENABLED).
+- Each line starts with the time. `C <cmd>` is a request from VS, `E <event>` is an event sent to VS.
+- VS side: `%LOCALAPPDATA%\WildernessLabs\extension.log` and the Output pane.
+
+## What changed on `dap-vs-reliability` (untested, no way to build on the Mac)
+
+1. `MeadowDebugAdapter.pkgdef`: `AdapterArgs` is now `--trace --log-dir=%LOCALAPPDATA%\\WildernessLabs\\DebugAdapterLogs`.
+2. `MeadowDebuggerLaunchProvider`: the launch JSON includes `"debuggerName": "Visual Studio"`; records `Globals.ActiveDebugPort`.
+3. `MeadowDeviceDiscovery`: does not open the COM port of an active debug session to probe it. `MeadowPackage.OnEnterDesignMode` clears `Globals.ActiveDebugPort` when the session ends.
+4. `readme.md`: log section updated.
+
+Check these compile and behave; fix freely if not.
+
+## What the adapter already does (all device-tested on a Mac with VS Code)
+
+- `launch` flow: deploy (skips unchanged files by CRC), enable runtime, connect, `configurationDone` before the debugger attaches so startup breakpoints are not missed.
+- `skipDeploy: true` restarts the runtime so breakpoints work without redeploying.
+- Breakpoints: `setBreakpoints` answers `verified:false` until bound, then sends `breakpoint` events (changed) with the real line. Blank lines never bind and say so. Needs the client to handle `breakpoint` events.
+- `stackTrace` honours `startFrame` and `levels`; `supportsDelayedStackTraceLoading` is advertised.
+- Method calls, property getters and `ToString` are NOT evaluated unless the launch JSON has `"allowMethodEvaluation": true` (Meadow runtime is only partly suspended at a stop).
+- `pause` is refused with an error (it wedges the Meadow runtime). Stack requests for non-stopped threads return empty.
+- Shutdown: `disconnect` answers at once and cleans up in the background. The Host also handles SIGTERM/SIGHUP/SIGINT and stdin closing, finishing cleanup (about 4 s) before exiting. A hard kill (SIGKILL / TerminateProcess) cannot be handled. VS Code ends the adapter with SIGTERM right after the `disconnect` reply.
+- A clean disconnect leaves the runtime DISABLED (blue LED).
+- IDE name: taken from `clientName` in `initialize`, else `clientID`, else the launch property `debuggerName`.
+- Adapter needs .NET 8 runtime; `RollForward=Major` lets it run on newer runtimes.
+
+## Device facts that look like bugs but are not ours
+
+- Adding a breakpoint while the app runs stalls the Meadow runtime about 2 s (reported to Wilderness Labs). The adapter prints a one-time note.
+- Rarely (about 1 run in 10 with VS Code, skipDeploy) the runtime stops answering the debugger when a breakpoint is hit: breakpoints verify, no `stopped` event, device halted. If you see it, keep the adapter log and tell the user; do not reset the board first.
+- `meadow-debugging` apphost needs no extra install if .NET 8+ is present.
+
+## Windows test plan
+
+For each, note pass/fail and what the log shows.
+
+1. **Install and start**: VSIX installs in VS 2022; open a Meadow app (e.g. Blinky); the device appears in the Debug Launch Targets dropdown as `Meadow [COMn]`.
+2. **Launch and deploy**: F5. Deployment output appears (Output pane). App runs on the board.
+3. **Adapter log exists** in `%LOCALAPPDATA%\WildernessLabs\DebugAdapterLogs`, and `initialize` shows what `clientID`/`clientName` VS sends (record both values).
+4. **Breakpoints**: set one on a real statement and one on a blank line before F5. Real one hits. Does VS show the blank one as unbound/warning? Does it react to `breakpoint` events (a hollow breakpoint turning solid after load)? Record what VS shows.
+5. **Call stack and variables** at a stop (expand `this`). Evaluate `this.ToString()` in Watch: should be refused unless `allowMethodEvaluation` is set.
+6. **Stop**: Shift+F5 at a breakpoint. Read the log tail. Is there a `[host] received ...` line, or does it end at `C disconnect`? Is the board's runtime DISABLED afterwards (`meadow runtime state`)? This decides whether VS kills the adapter hard.
+7. **Relaunch immediately** after stopping, three times in a row. Each must deploy and hit the breakpoint.
+8. **Stop while running** (no breakpoint hit), then relaunch.
+9. **Device idle polling**: leave VS open with the debugger stopped for a minute, watch for the status probe disturbing a running session: debug a session and let the app run 2 minutes; the session must not drop.
+10. **Unplug the cable** during a session: expect an error message and a clean end, not a hang.
+11. **`NoDebug`** (Ctrl+F5): deploys and runs without the debugger (goes through `MeadowDeployProvider`, not the adapter).
+12. **Project detection**: `IsProjectAMeadowApp` only accepts `AssemblyName == "App"`. Note what happens for a project with another assembly name.
+
+## Known weak spots to look at
+
+- `MeadowDebuggerLaunchProvider.OnAfterLaunchAsync` clears `DebugOrDeployInProgress` as soon as the launch is done, while the session continues. The 2 second device poll and `launchSettings.json` rewrites then run during debugging. Consider whether they should wait for the session to end (`OnEnterDesignMode`).
+- The property file written to `%TEMP%\meadow_debug_<guid>.props` is never deleted.
+- A fixed `DebugPort = 55555`; the adapter now falls back to a free port by itself, so this is only informational.
+- If VS ends the adapter by killing it, the cleanup cannot run: consider closing the adapter's stdin and waiting a few seconds, if the Debug Adapter Host allows it.
+- Compiler warnings in the adapter solution are mostly in external projects (see `Meadow.CLI`); leave them.
+
+## Rules for the user's repos
+
+- Never use the em dash character anywhere (code, comments, docs, commits, chat). Use commas, colons, parentheses or hyphens.
+- Every git commit message is exactly one sentence on one line, about the change only. No body, no trailers, no `Co-Authored-By`, no session links.
+- Do not push, merge or open PRs without asking. Do not touch Meadow.CLI without asking.
+- Keep replies short. Number questions uniquely across a reply.
+- Treat the user's personal details as private; do not put them in anything that leaves the machine.
+- Tests: add a unit test for any adapter change (`Meadow.Debugging.Tests`, xunit). Device behaviour is checked by hand.
+
+## Results (fill in)
+
+| Test | Result | Notes |
+|---|---|---|
+| 1 Install and start | | |
+| 2 Launch and deploy | | |
+| 3 Adapter log, clientID/clientName | | |
+| 4 Breakpoints | | |
+| 5 Stack, variables, evaluate | | |
+| 6 Stop and log tail | | |
+| 7 Relaunch x3 | | |
+| 8 Stop while running | | |
+| 9 Idle polling | | |
+| 10 Unplug | | |
+| 11 NoDebug | | |
+| 12 Project detection | | |
