@@ -1406,6 +1406,12 @@ namespace Meadow.Debugging.DAP.Session
             Terminate("device lost");
         }
 
+        /// <summary>
+        /// A terminated event tells the client the session ended without its asking. After a disconnect request
+        /// Visual Studio ignores it with a warning, so it is not sent.
+        /// </summary>
+        public static bool ShouldSendTerminated(bool disconnectRequested) => !disconnectRequested;
+
         private void Terminate(string reason)
         {
             if (!_terminated)
@@ -1416,7 +1422,10 @@ namespace Meadow.Debugging.DAP.Session
                     System.Threading.Thread.Sleep(100);
                 }
 
-                SendEvent(new TerminatedEvent());
+                if (ShouldSendTerminated(DisconnectRequested))
+                {
+                    SendEvent(new TerminatedEvent());
+                }
 
                 _terminated = true;
                 _process = null;

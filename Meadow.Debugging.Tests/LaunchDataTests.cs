@@ -211,6 +211,21 @@ namespace Meadow.Debugging.Tests
 
 namespace Meadow.Debugging.Tests
 {
+    public class TerminatedEventTests
+    {
+        [Fact]
+        public void Terminated_is_not_sent_once_the_client_asked_to_disconnect()
+        {
+            Assert.False(Meadow.Debugging.DAP.Session.MeadowDebugSession.ShouldSendTerminated(true));
+        }
+
+        [Fact]
+        public void Terminated_is_sent_when_the_session_ends_on_its_own()
+        {
+            Assert.True(Meadow.Debugging.DAP.Session.MeadowDebugSession.ShouldSendTerminated(false));
+        }
+    }
+
     public class EvaluationOptionsTests
     {
         [Fact]

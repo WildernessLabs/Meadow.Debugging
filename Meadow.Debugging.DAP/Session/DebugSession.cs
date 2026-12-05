@@ -22,6 +22,12 @@ namespace Meadow.Debugging.DAP.Session
         /// Whether the client declared support for progressStart/Update/End events.
         /// </summary>
         public bool ClientSupportsProgressReporting { get; private set; }
+
+        /// <summary>
+        /// Set when the client sent a disconnect request. The client already knows the session is over, so
+        /// there is nothing left to announce with a terminated event.
+        /// </summary>
+        protected bool DisconnectRequested { get; private set; }
         // DAP default for pathFormat is 'path'.
         private bool _clientPathsAreURI = false;
 
@@ -162,6 +168,7 @@ namespace Meadow.Debugging.DAP.Session
                         break;
 
                     case "disconnect":
+                        DisconnectRequested = true;
                         Disconnect(response, args).GetAwaiter().GetResult();
                         break;
 
