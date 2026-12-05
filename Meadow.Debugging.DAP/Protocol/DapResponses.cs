@@ -16,6 +16,7 @@ namespace Meadow.Debugging.DAP.Protocol
         public bool supportsConditionalBreakpoints;
         public bool supportsEvaluateForHovers;
         public bool supportsProgressReporting;
+        public bool supportsDelayedStackTraceLoading;
         public dynamic[]? exceptionBreakpointFilters;
     }
 

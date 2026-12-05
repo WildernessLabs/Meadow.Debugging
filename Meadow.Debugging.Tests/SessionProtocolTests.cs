@@ -75,6 +75,14 @@ namespace Meadow.Debugging.Tests
         }
 
         [Fact]
+        public void Initialize_advertises_delayed_stack_trace_loading()
+        {
+            using var client = new DapClient();
+            var response = client.Call("initialize", new { adapterID = "meadow" });
+            Assert.True((bool)response["body"]!["supportsDelayedStackTraceLoading"]!);
+        }
+
+        [Fact]
         public void SetBreakpoints_still_accepts_deprecated_lines()
         {
             using var client = new DapClient();

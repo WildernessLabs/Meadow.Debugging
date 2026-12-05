@@ -246,6 +246,7 @@ namespace Meadow.Debugging.DAP.Session
                 supportsConditionalBreakpoints = false,
                 supportsEvaluateForHovers = false,
                 supportsProgressReporting = true,
+                supportsDelayedStackTraceLoading = true,
                 exceptionBreakpointFilters = new dynamic[0]
             });
 
@@ -962,7 +963,9 @@ namespace Meadow.Debugging.DAP.Session
 
         public override void StackTrace(Response response, dynamic args)
         {
-            int maxLevels = GetInt(args, "levels", 10);
+            // DAP: startFrame defaults to 0; levels of 0 or absent means all remaining frames.
+            int startFrame = Math.Max(0, GetInt(args, "startFrame", 0));
+            int maxLevels = GetInt(args, "levels", 0);
             int threadReference = GetInt(args, "threadId", 0);
 
             if (!WaitForSuspend())
@@ -989,7 +992,8 @@ namespace Meadow.Debugging.DAP.Session
             {
                 totalFrames = bt.FrameCount;
 
-                for (var i = 0; i < Math.Min(totalFrames, maxLevels); i++)
+                var endFrame = maxLevels > 0 ? Math.Min(totalFrames, startFrame + maxLevels) : totalFrames;
+                for (var i = startFrame; i < endFrame; i++)
                 {
                     var frame = bt.GetFrame(i);
 
