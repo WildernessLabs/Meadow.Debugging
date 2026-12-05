@@ -83,6 +83,26 @@ namespace Meadow.Debugging.DAP.Deployment
 
             await AttachAsync(_meadowConnection);
 
+            // The app already on the device has to be started in debug mode, exactly as after a deploy. A normal
+            // stop leaves the runtime disabled, so nothing would run and no breakpoint could ever be hit; an app
+            // that is already running was started without the debugger, so it is restarted.
+            try
+            {
+                if (await _meadowConnection.IsRuntimeEnabled(_cancellationToken))
+                {
+                    _logger.LogInformation("Restarting the app so the debugger can attach...");
+                    await _meadowConnection.RuntimeDisable(_cancellationToken);
+                    await Task.Delay(1500, _cancellationToken);
+                }
+
+                await _meadowConnection.RuntimeEnable(_cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _callbacks.OnError($"Unable to start the app on the device: {ex.Message}", ex);
+                throw;
+            }
+
             return _meadowConnection;
         }
 
