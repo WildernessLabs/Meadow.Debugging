@@ -139,7 +139,7 @@ The goal the user set: Visual Studio must become as stable as VS Code is with th
 | 1 Install and start | Pass | VS 2022 and VS 2026 (needed the manifest range widened to 19.0, and a stale duplicate of the extension removed from the VS 2026 Exp hive). |
 | 2 Launch and deploy | Pass | F5 deploys and debugs. Ctrl+F5 is separate, see test 11. |
 | 3 Adapter log, clientID/clientName | Pass | `clientID` is `visualstudio`, `clientName` is `Visual Studio`; VS Code sends `vscode` / `Visual Studio Code`. |
-| 4 Breakpoints | Partly | Real breakpoint hits and goes solid after load (VS reacts to `breakpoint` events). Blank-line breakpoint not checked in VS. |
+| 4 Breakpoints | Pass | Real breakpoint hits and goes solid after load (VS reacts to `breakpoint` events). Visual Studio does not let you set a breakpoint on a blank line, so the adapter never sees one there. |
 | 5 Stack, variables, evaluate | Pass | Call stack and Locals work, `this` expands. Watch `this.ToString()` is refused; set `<MeadowAllowMethodEvaluation>true</MeadowAllowMethodEvaluation>` in the app csproj to allow it. |
 | 6 Stop and log tail | Pass, one oddity | `disconnect` answered at once; VS closes stdin right after and ends the process before the `cleanup finished` lines are logged. The runtime is DISABLED afterwards. "Debugging ended unexpectedly" and exit code 0xffffffff were seen once and not reproduced (see Backlog). |
 | 7 Relaunch x3 | Not run in VS | Back-to-back sessions worked; VS Code relaunched four times in a row, each hit its breakpoint. |
