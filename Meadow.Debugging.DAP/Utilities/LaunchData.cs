@@ -19,6 +19,13 @@ namespace Meadow.Debugging.DAP.Utilities
         public bool SkipDeploy { get; set; } = false;
 
         /// <summary>
+        /// Lets watch and hover expressions, property getters and ToString run code on the device.
+        /// Off by default: the Meadow runtime is only partly suspended at a stop, so running code can hang
+        /// the session or change the app's state.
+        /// </summary>
+        public bool AllowMethodEvaluation { get; set; } = false;
+
+        /// <summary>
         /// Standard DAP 'noDebug': deploy and run the app without attaching the debugger.
         /// </summary>
         public bool NoDebug { get; set; } = false;
@@ -43,6 +50,7 @@ namespace Meadow.Debugging.DAP.Utilities
             Serial = GetString(args, propertyKeys.Serial);
             MSBuildPropertyFile = CleanseStringPaths(GetString(args, propertyKeys.MSBuildPropertyFile));
             SkipDeploy = GetBool(args, propertyKeys.SkipDeploy, false);
+            AllowMethodEvaluation = GetBool(args, "allowMethodEvaluation", false);
             NoDebug = GetBool(args, "noDebug", false);
         }
 

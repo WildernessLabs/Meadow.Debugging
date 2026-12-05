@@ -196,3 +196,28 @@ namespace Meadow.Debugging.Tests
         }
     }
 }
+
+
+namespace Meadow.Debugging.Tests
+{
+    public class EvaluationOptionsTests
+    {
+        [Fact]
+        public void Code_running_evaluation_is_off_by_default()
+        {
+            var o = Meadow.Debugging.DAP.Session.MeadowDebugSession.CreateEvaluationOptions(false);
+            Assert.False(o.AllowTargetInvoke);
+            Assert.False(o.AllowMethodEvaluation);
+            Assert.False(o.AllowToStringCalls);
+        }
+
+        [Fact]
+        public void Code_running_evaluation_can_be_turned_on()
+        {
+            var o = Meadow.Debugging.DAP.Session.MeadowDebugSession.CreateEvaluationOptions(true);
+            Assert.True(o.AllowTargetInvoke);
+            Assert.True(o.AllowMethodEvaluation);
+            Assert.True(o.AllowToStringCalls);
+        }
+    }
+}

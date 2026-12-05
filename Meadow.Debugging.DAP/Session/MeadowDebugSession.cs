@@ -98,7 +98,7 @@ namespace Meadow.Debugging.DAP.Session
 
             _debuggerSessionOptions = new DebuggerSessionOptions
             {
-                EvaluationOptions = EvaluationOptions.DefaultOptions
+                EvaluationOptions = CreateEvaluationOptions(false)
             };
 
             _session = new Mono.Debugging.Soft.SoftDebuggerSession();
@@ -257,6 +257,19 @@ namespace Meadow.Debugging.DAP.Session
             SendEvent(new InitializedEvent());
         }
 
+        /// <summary>
+        /// Evaluation options for the debugger. Without <paramref name="allowMethodEvaluation"/> nothing the user
+        /// inspects can run code in the app: no method calls, property getters or ToString.
+        /// </summary>
+        public static EvaluationOptions CreateEvaluationOptions(bool allowMethodEvaluation)
+        {
+            var options = EvaluationOptions.DefaultOptions;
+            options.AllowTargetInvoke = allowMethodEvaluation;
+            options.AllowMethodEvaluation = allowMethodEvaluation;
+            options.AllowToStringCalls = allowMethodEvaluation;
+            return options;
+        }
+
         public override async Task Launch(Response response, dynamic args)
         {
             _attachMode = false;
@@ -278,6 +291,7 @@ namespace Meadow.Debugging.DAP.Session
                 SetExceptionBreakpoints(exceptionOptions);
 
                 var launchOptions = new LaunchData(args, _launchPropertyKeys);
+                _debuggerSessionOptions.EvaluationOptions = CreateEvaluationOptions(launchOptions.AllowMethodEvaluation);
 
                 var valid = launchOptions.Validate();
                 if (!valid.success)
