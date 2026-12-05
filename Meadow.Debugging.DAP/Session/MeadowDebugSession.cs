@@ -830,7 +830,7 @@ namespace Meadow.Debugging.DAP.Session
                 foreach (var be in _breakpoints)
                 {
                     var bp = be.Value as Mono.Debugging.Client.Breakpoint;
-                    if (bp != null && bp.FileName == path)
+                    if (bp != null && SamePath(bp.FileName, path))
                     {
                         existing.Add(((int)be.Key, _requestedLines.TryGetValue(be.Key, out var requested) ? requested : bp.Line, bp));
                     }
@@ -887,6 +887,28 @@ namespace Meadow.Debugging.DAP.Session
             }
 
             SendResponse(response, new SetBreakpointsResponseBody(breakpoints));
+        }
+
+        /// <summary>
+        /// Breakpoint stores turn file names into full paths, so a path as the client sent it can differ from the stored one
+        /// (slashes, drive letter, and case on Windows).
+        /// </summary>
+        internal static bool SamePath(string? stored, string? requested)
+        {
+            if (stored == null || requested == null)
+            {
+                return stored == requested;
+            }
+
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            try
+            {
+                return string.Equals(Path.GetFullPath(stored), Path.GetFullPath(requested), comparison);
+            }
+            catch (ArgumentException)
+            {
+                return string.Equals(stored, requested, comparison);
+            }
         }
 
         private readonly object _breakpointLock = new object();

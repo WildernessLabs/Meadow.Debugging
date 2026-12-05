@@ -75,6 +75,18 @@ namespace Meadow.Debugging.Tests
         }
 
         [Fact]
+        public void SetBreakpoints_keeps_the_same_ids_when_the_path_is_spelled_differently()
+        {
+            using var client = new DapClient();
+            client.Call("initialize", new { pathFormat = "path" });
+            object first = new { source = new { path = "/tmp/Foo.cs" }, breakpoints = new[] { new { line = 5 } } };
+            object second = new { source = new { path = "/tmp/../tmp/Foo.cs" }, breakpoints = new[] { new { line = 5 } } };
+            var a = (int?)client.Call("setBreakpoints", first)["body"]!["breakpoints"]![0]!["id"];
+            var b = (int?)client.Call("setBreakpoints", second)["body"]!["breakpoints"]![0]!["id"];
+            Assert.Equal(a, b);
+        }
+
+        [Fact]
         public void Initialize_advertises_delayed_stack_trace_loading()
         {
             using var client = new DapClient();
