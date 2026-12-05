@@ -126,7 +126,7 @@ The goal the user set: Visual Studio must become as stable as VS Code is with th
 
 ## Backlog
 
-- **Deployment progress in VS Code.** Visual Studio shows deployment progress (the adapter sends DAP `progressStart`, `progressUpdate` and `progressEnd` events, only to clients that declare `supportsProgressReporting` in `initialize`; Visual Studio does). VS Code seems to show nothing comparable. It does not have to be a dialog: a notification, a status bar item or progress text in the Debug Console is enough. First check the VS Code adapter log: does `initialize` carry `supportsProgressReporting`, and are `E progressStart` events sent? If the events go out, the gap is in how VS Code or the extension shows them. If not, the capability is not being declared. Found while testing Visual Studio on Windows; not yet checked on the Mac.
+- ~~Deployment progress in VS Code.~~ Resolved: VS Code declares `supportsProgressReporting` and shows the adapter's standard progress events as a bar at the bottom right with the file name (checked on Windows, 14 files, every start matched by an end). No extension change was needed.
 
 - **"Debugging ended unexpectedly" on Stop (Visual Studio).** Seen once, with `meadow-debugging.exe has exited with code 0xffffffff` in the Output window. Not reproduced since. The Debug Adapter Host log (`DebugAdapterHost.Logging /On /OutputWindow`) shows a clean protocol end: `disconnect` answered `success:true` in 5 ms, the adapter exits, no failed responses. The only host warning is our `terminated` event arriving after the session had ended (it could be skipped after a requested disconnect). The board ends DISABLED. Revisit only if a tester reproduces it; first suspect is the launch settings in `MeadowDebuggerLaunchProvider` (`Executable` is the adapter itself).
 - **Ctrl+F5 (run without debugging) does nothing visible in Visual Studio.** No output in the Meadow pane and the runtime stays disabled. `DapDeploymentHelper` has a 30 second timeout, an uncancellable stdout read and no `--log-dir`; `DeployAsync` returns silently in several cases. Behaves the same in VS 2022 and VS 2026.
@@ -136,15 +136,17 @@ The goal the user set: Visual Studio must become as stable as VS Code is with th
 
 | Test | Result | Notes |
 |---|---|---|
-| 1 Install and start | | |
-| 2 Launch and deploy | | |
-| 3 Adapter log, clientID/clientName | | |
-| 4 Breakpoints | | |
-| 5 Stack, variables, evaluate | | |
-| 6 Stop and log tail | | |
-| 7 Relaunch x3 | | |
-| 8 Stop while running | | |
-| 9 Idle polling | | |
-| 10 Unplug | | |
-| 11 NoDebug | | |
-| 12 Project detection | | |
+| 1 Install and start | Pass | VS 2022 and VS 2026 (needed the manifest range widened to 19.0, and a stale duplicate of the extension removed from the VS 2026 Exp hive). |
+| 2 Launch and deploy | Pass | F5 deploys and debugs. Ctrl+F5 is separate, see test 11. |
+| 3 Adapter log, clientID/clientName | Pass | `clientID` is `visualstudio`, `clientName` is `Visual Studio`; VS Code sends `vscode` / `Visual Studio Code`. |
+| 4 Breakpoints | Partly | Real breakpoint hits and goes solid after load (VS reacts to `breakpoint` events). Blank-line breakpoint not checked in VS. |
+| 5 Stack, variables, evaluate | Pass | Call stack and Locals work, `this` expands. Watch `this.ToString()` is refused; set `<MeadowAllowMethodEvaluation>true</MeadowAllowMethodEvaluation>` in the app csproj to allow it. |
+| 6 Stop and log tail | Pass, one oddity | `disconnect` answered at once; VS closes stdin right after and ends the process before the `cleanup finished` lines are logged. The runtime is DISABLED afterwards. "Debugging ended unexpectedly" and exit code 0xffffffff were seen once and not reproduced (see Backlog). |
+| 7 Relaunch x3 | Not run in VS | Back-to-back sessions worked; VS Code relaunched four times in a row, each hit its breakpoint. |
+| 8 Stop while running | Not run in VS | Passed in VS Code on Windows. |
+| 9 Idle polling | Partly | A session of about 2 minutes was not dropped. Idle polling not tested specifically. Note: `MeadowPackage` never loads during debugging, so the end-of-session handler now lives in the launch provider. |
+| 10 Unplug | Not run | |
+| 11 NoDebug | Fail | Ctrl+F5 shows nothing in the Meadow output pane and the runtime stays disabled (blue LED), in VS 2022 and VS 2026. See Backlog. |
+| 12 Project detection | Not run | |
+
+VS Code on Windows (dap-reliability): launch, deploy with progress bar, breakpoints, stack and variables, `ToString()` refusal, stop at a breakpoint, stop while running and four relaunches in a row all worked. Stopping ends the adapter before its last cleanup lines are logged (no signal on Windows), the runtime is DISABLED afterwards. Unplugging the cable is not tested.
