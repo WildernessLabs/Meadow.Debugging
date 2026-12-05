@@ -98,6 +98,23 @@ For each, note pass/fail and what the log shows.
 - If VS ends the adapter by killing it, the cleanup cannot run: consider closing the adapter's stdin and waiting a few seconds, if the Debug Adapter Host allows it.
 - Compiler warnings in the adapter solution are mostly in external projects (see `Meadow.CLI`); leave them.
 
+## Decision: stabilise first, rewrite only if the tests say so
+
+Do NOT rewrite the extension up front. Finish the test plan with the small fixes first, then decide:
+
+- If tests 1 to 8 are stable, leave the extension alone and report.
+- If device polling or the dropdown cause flakiness (stale devices, a session that drops, relaunch failures), propose a rewrite of the device-selection layer only, on a new branch off `dap-vs-reliability` named `dap-vs-simplify`, and ask the user before starting.
+
+What the rewrite would be (device selection only; the adapter does the rest):
+
+1. Build the device list when the dropdown opens or on a USB arrival event, not on a 2 second timer.
+2. Enumerate COM ports by name and USB vendor/product ID without opening them, so nothing can disturb a running session.
+3. Keep the selected device in one place: no `launchSettings.json` rewrites and no file watcher.
+4. Replace the flags (`DebugOrDeployInProgress`, `DapDebugPending`, suppress and ignore windows) with one state: idle, launching, debugging, stopped, driven by the debugger mode change.
+5. Keep `DapDeploymentHelper`, the launch JSON and the `.pkgdef` registration as they are.
+
+The goal the user set: Visual Studio must become as stable as VS Code is with the shared adapter. Build and test each step on the board before the next.
+
 ## Rules for the user's repos
 
 - Never use the em dash character anywhere (code, comments, docs, commits, chat). Use commas, colons, parentheses or hyphens.
