@@ -292,6 +292,10 @@ namespace Meadow.Debugging.DAP.Session
 
                 var launchOptions = new LaunchData(args, _launchPropertyKeys);
                 _debuggerSessionOptions.EvaluationOptions = CreateEvaluationOptions(launchOptions.AllowMethodEvaluation);
+                if (!string.IsNullOrWhiteSpace(launchOptions.DebuggerName))
+                {
+                    _debuggerName = launchOptions.DebuggerName.Trim();
+                }
 
                 var valid = launchOptions.Validate();
                 if (!valid.success)

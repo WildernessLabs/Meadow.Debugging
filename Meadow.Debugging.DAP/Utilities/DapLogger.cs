@@ -38,6 +38,35 @@ namespace Meadow.Debugging.DAP.Utilities
         }
 
         /// <summary>
+        /// Picks a new, time-stamped log file in <paramref name="directory"/> (environment variables such as
+        /// %LOCALAPPDATA% are expanded, the folder is created) and deletes the oldest adapter logs so that at
+        /// most <paramref name="keep"/> remain, this one included. Lets an IDE that cannot choose a unique file
+        /// name per session still get one log per session without the folder growing without limit.
+        /// </summary>
+        public static string CreateSessionLogPath(string directory, int keep = 10)
+        {
+            var folder = Environment.ExpandEnvironmentVariables(directory.Trim().Trim('"'));
+            Directory.CreateDirectory(folder);
+
+            try
+            {
+                var old = Directory.GetFiles(folder, "meadow-adapter-*.log");
+                Array.Sort(old, StringComparer.Ordinal);
+                for (var i = 0; i < old.Length - (keep - 1); i++)
+                {
+                    try { File.Delete(old[i]); } catch { /* in use or already gone */ }
+                }
+            }
+            catch
+            {
+                // pruning is a courtesy: never stop a session over it
+            }
+
+            var stamp = DateTime.Now.ToString("yyyy-MM-ddTHH-mm-ss-fff");
+            return Path.Combine(folder, $"meadow-adapter-{stamp}.log");
+        }
+
+        /// <summary>
         /// Log a message if the predicate is true.
         /// </summary>
         public static void Log(bool predicate, string format, params object[] data)

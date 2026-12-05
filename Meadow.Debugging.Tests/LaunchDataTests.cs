@@ -221,3 +221,55 @@ namespace Meadow.Debugging.Tests
         }
     }
 }
+
+
+namespace Meadow.Debugging.Tests
+{
+    public class SessionLogPathTests
+    {
+        [Fact]
+        public void Keeps_only_the_newest_logs_and_creates_the_folder()
+        {
+            var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dap-logs-" + System.Guid.NewGuid());
+            try
+            {
+                for (var i = 0; i < 5; i++)
+                {
+                    System.IO.Directory.CreateDirectory(dir);
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(dir, $"meadow-adapter-2020-01-0{i + 1}.log"), "x");
+                }
+                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "other.txt"), "keep me");
+
+                var path = Meadow.Debugging.DAP.Utilities.DapLogger.CreateSessionLogPath(dir, keep: 3);
+
+                var logs = System.IO.Directory.GetFiles(dir, "meadow-adapter-*.log");
+                Assert.Equal(2, logs.Length);
+                Assert.True(System.IO.File.Exists(System.IO.Path.Combine(dir, "other.txt")));
+                Assert.StartsWith(dir, path);
+                Assert.EndsWith(".log", path);
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void Expands_environment_variables_in_the_folder()
+        {
+            var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dap-logs-env-" + System.Guid.NewGuid());
+            System.Environment.SetEnvironmentVariable("DAP_TEST_LOG_DIR", dir);
+            try
+            {
+                var path = Meadow.Debugging.DAP.Utilities.DapLogger.CreateSessionLogPath("%DAP_TEST_LOG_DIR%");
+                Assert.StartsWith(dir, path);
+                Assert.True(System.IO.Directory.Exists(dir));
+            }
+            finally
+            {
+                System.Environment.SetEnvironmentVariable("DAP_TEST_LOG_DIR", null);
+                try { System.IO.Directory.Delete(dir, true); } catch { }
+            }
+        }
+    }
+}

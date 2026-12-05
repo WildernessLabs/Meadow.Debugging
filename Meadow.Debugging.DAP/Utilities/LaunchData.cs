@@ -26,6 +26,12 @@ namespace Meadow.Debugging.DAP.Utilities
         public bool AllowMethodEvaluation { get; set; } = false;
 
         /// <summary>
+        /// Name of the IDE for messages ("Visual Studio"), for clients that do not send a usable clientName
+        /// in initialize. Empty keeps the name derived from initialize.
+        /// </summary>
+        public string? DebuggerName { get; set; }
+
+        /// <summary>
         /// Standard DAP 'noDebug': deploy and run the app without attaching the debugger.
         /// </summary>
         public bool NoDebug { get; set; } = false;
@@ -51,6 +57,7 @@ namespace Meadow.Debugging.DAP.Utilities
             MSBuildPropertyFile = CleanseStringPaths(GetString(args, propertyKeys.MSBuildPropertyFile));
             SkipDeploy = GetBool(args, propertyKeys.SkipDeploy, false);
             AllowMethodEvaluation = GetBool(args, "allowMethodEvaluation", false);
+            DebuggerName = GetString(args, "debuggerName");
             NoDebug = GetBool(args, "noDebug", false);
         }
 

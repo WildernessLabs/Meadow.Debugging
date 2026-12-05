@@ -64,7 +64,19 @@ namespace VSCodeDebug
                         }
                         else if (a.StartsWith("--log-file="))
                         {
-                            DapLogger.LogFilePath = a.Substring("--log-file=".Length);
+                            DapLogger.LogFilePath = Environment.ExpandEnvironmentVariables(a.Substring("--log-file=".Length));
+                        }
+                        else if (a.StartsWith("--log-dir="))
+                        {
+                            // one new log per session in this folder, oldest ones removed (see DapLogger.CreateSessionLogPath)
+                            try
+                            {
+                                DapLogger.LogFilePath = DapLogger.CreateSessionLogPath(a.Substring("--log-dir=".Length));
+                            }
+                            catch (Exception e)
+                            {
+                                Console.Error.WriteLine($"Unable to prepare the log folder: {e.Message}");
+                            }
                         }
                         break;
                 }
