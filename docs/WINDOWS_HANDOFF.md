@@ -130,7 +130,7 @@ The goal the user set: Visual Studio must become as stable as VS Code is with th
 
 - **"Debugging ended unexpectedly" on Stop (Visual Studio).** Seen once, with `meadow-debugging.exe has exited with code 0xffffffff` in the Output window. Not reproduced since. The Debug Adapter Host log (`DebugAdapterHost.Logging /On /OutputWindow`) shows a clean protocol end: `disconnect` answered `success:true` in 5 ms, the adapter exits, no failed responses. The only host warning is our `terminated` event arriving after the session had ended (it could be skipped after a requested disconnect). The board ends DISABLED. Revisit only if a tester reproduces it; first suspect is the launch settings in `MeadowDebuggerLaunchProvider` (`Executable` is the adapter itself).
 - **Ctrl+F5 (run without debugging) does nothing visible in Visual Studio.** No output in the Meadow pane and the runtime stays disabled. `DapDeploymentHelper` has a 30 second timeout, an uncancellable stdout read and no `--log-dir`; `DeployAsync` returns silently in several cases. Behaves the same in VS 2022 and VS 2026.
-- Minor: add `Language`/`LanguageId` to `MeadowDebugAdapter.pkgdef` (VS warns about both); support `setVariable`; stop sending `terminated` after a requested disconnect; delete the `%TEMP%\meadow_debug_*.props` files.
+- Minor: support `setVariable` (variables are read-only now; needs a live board to test, and writes into a partly suspended runtime). Done since this list was written: `Language`/`LanguageId` in the `.pkgdef`, no `terminated` after a requested disconnect, deleting the `%TEMP%\meadow_debug_*.props` files.
 
 ## Results (fill in)
 
