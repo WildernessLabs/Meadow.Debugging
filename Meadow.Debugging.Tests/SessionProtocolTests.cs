@@ -48,6 +48,33 @@ namespace Meadow.Debugging.Tests
         }
 
         [Fact]
+        public void SetBreakpoints_reports_unbound_breakpoints_as_unverified_with_an_id()
+        {
+            using var client = new DapClient();
+            client.Call("initialize", new { pathFormat = "path" });
+            var response = client.Call("setBreakpoints", new
+            {
+                source = new { path = "/tmp/Foo.cs" },
+                breakpoints = new[] { new { line = 5 }, new { line = 9 } }
+            });
+
+            var bps = response["body"]!["breakpoints"]!.ToArray();
+            Assert.All(bps, b => Assert.False((bool)b["verified"]!));
+            Assert.Equal(2, bps.Select(b => (int?)b["id"]).Distinct().Count());
+        }
+
+        [Fact]
+        public void SetBreakpoints_keeps_the_same_ids_when_the_same_lines_are_sent_again()
+        {
+            using var client = new DapClient();
+            client.Call("initialize", new { pathFormat = "path" });
+            object args = new { source = new { path = "/tmp/Foo.cs" }, breakpoints = new[] { new { line = 5 } } };
+            var first = (int?)client.Call("setBreakpoints", args)["body"]!["breakpoints"]![0]!["id"];
+            var second = (int?)client.Call("setBreakpoints", args)["body"]!["breakpoints"]![0]!["id"];
+            Assert.Equal(first, second);
+        }
+
+        [Fact]
         public void SetBreakpoints_still_accepts_deprecated_lines()
         {
             using var client = new DapClient();

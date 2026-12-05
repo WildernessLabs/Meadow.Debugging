@@ -77,6 +77,28 @@ namespace Meadow.Debugging.DAP.Session
             }
         }
 
+        /// <summary>
+        /// Runs an action after every request queued so far has finished. Used for events that describe the
+        /// outcome of a request, so the event can never reach the client before that request's response.
+        /// </summary>
+        protected void RunAfterQueuedRequests(Action action)
+        {
+            lock (_queueLock)
+            {
+                _queueTail = _queueTail.ContinueWith(_ =>
+                {
+                    try
+                    {
+                        action();
+                    }
+                    catch (Exception ex)
+                    {
+                        DapLogger.Log("Queued action failed: {0}", ex);
+                    }
+                }, TaskScheduler.Default);
+            }
+        }
+
         private async Task RunQueuedAsync(string command, object? args, Response response)
         {
             var work = Task.Run(() => { ProcessRequest(command, args, response); });

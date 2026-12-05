@@ -13,6 +13,13 @@ namespace Meadow.Debugging.DAP.Protocol
             : base("initialized") { }
     }
 
+    public class BreakpointEvent : Event
+    {
+        public BreakpointEvent(string reason, Breakpoint breakpoint)
+            : base("breakpoint", new { reason, breakpoint })
+        { }
+    }
+
     public class StoppedEvent : Event
     {
         public StoppedEvent(int tid, string reasn, string? txt = null)

@@ -119,6 +119,9 @@ namespace Meadow.Debugging.DAP.Session
             {
             };
 
+            _session.Breakpoints.BreakpointStatusChanged += OnBreakpointChanged;
+            _session.Breakpoints.BreakpointModified += OnBreakpointChanged;
+
             _session.TargetStopped += (sender, e) =>
             {
                 DapLogger.Log(TRACE, "[event] TargetStopped");
@@ -623,7 +626,12 @@ namespace Meadow.Debugging.DAP.Session
                         {
                             try
                             {
-                                _breakpoints.Clear();
+                                lock (_breakpointLock)
+                                {
+                                    _breakpoints.Clear();
+                                    _requestedLines.Clear();
+                                    _lastReported.Clear();
+                                }
                                 _session.Breakpoints.Clear();
                                 if (!_deviceLost)
                                 {
@@ -789,40 +797,45 @@ namespace Meadow.Debugging.DAP.Session
                 lin.Add(ConvertClientLineToDebugger(clientLines[i]));
             }
 
-            // find all breakpoints for the given path and remember their id and line number
-            var bpts = new List<Tuple<int, int>>();
-            foreach (var be in _breakpoints)
-            {
-                var bp = be.Value as Mono.Debugging.Client.Breakpoint;
-                if (bp != null && bp.FileName == path)
-                {
-                    bpts.Add(new Tuple<int, int>((int)be.Key, (int)bp.Line));
-                }
-            }
+            // Existing breakpoints are matched by the line the client asked for, not the line they were bound to:
+            // Mono.Debugging moves a breakpoint to the nearest statement, and comparing the moved line would
+            // remove and re-insert it on every request (each insert costs the runtime a couple of seconds).
+            var result = new Dictionary<int, (int Id, Mono.Debugging.Client.Breakpoint Breakpoint)>();
 
-            HashSet<int> lin2 = new HashSet<int>();
-            foreach (var bpt in bpts)
+            lock (_breakpointLock)
             {
-                if (lin.Contains(bpt.Item2))
+                var existing = new List<(int Id, int RequestedLine, Mono.Debugging.Client.Breakpoint Breakpoint)>();
+                foreach (var be in _breakpoints)
                 {
-                    lin2.Add(bpt.Item2);
-                }
-                else
-                {
-                    BreakEvent? b;
-                    if (_breakpoints.TryGetValue(bpt.Item1, out b))
+                    var bp = be.Value as Mono.Debugging.Client.Breakpoint;
+                    if (bp != null && bp.FileName == path)
                     {
-                        _breakpoints.Remove(bpt.Item1);
-                        _session?.Breakpoints.Remove(b);
+                        existing.Add(((int)be.Key, _requestedLines.TryGetValue(be.Key, out var requested) ? requested : bp.Line, bp));
                     }
                 }
-            }
 
-            for (int i = 0; i < clientLines.Length; i++)
-            {
-                var l = ConvertClientLineToDebugger(clientLines[i]);
-                if (!lin2.Contains(l))
+                foreach (var (id, requestedLine, bp) in existing)
                 {
+                    if (lin.Contains(requestedLine))
+                    {
+                        result[requestedLine] = (id, bp);
+                    }
+                    else
+                    {
+                        _breakpoints.Remove(id);
+                        _requestedLines.Remove(id);
+                        _lastReported.Remove(id);
+                        _session?.Breakpoints.Remove(bp);
+                    }
+                }
+
+                foreach (var l in lin)
+                {
+                    if (result.ContainsKey(l))
+                    {
+                        continue;
+                    }
+
                     WarnAboutBreakpointWhileRunning();
 
                     var id = _nextBreakpointId++;
@@ -830,17 +843,103 @@ namespace Meadow.Debugging.DAP.Session
                     if (bp != null)
                     {
                         _breakpoints.Add(id, bp);
+                        _requestedLines[id] = l;
+                        result[l] = ((int)id, bp);
                     }
                 }
             }
 
             var breakpoints = new List<Protocol.Breakpoint>();
-            foreach (var l in clientLines)
+            foreach (var clientLine in clientLines)
             {
-                breakpoints.Add(new Protocol.Breakpoint(true, l));
+                if (result.TryGetValue(ConvertClientLineToDebugger(clientLine), out var entry))
+                {
+                    var described = DescribeBreakpoint(entry.Id, entry.Breakpoint);
+                    RememberReported(entry.Id, described);
+                    breakpoints.Add(described);
+                }
+                else
+                {
+                    breakpoints.Add(new Protocol.Breakpoint(false, clientLine));
+                }
             }
 
             SendResponse(response, new SetBreakpointsResponseBody(breakpoints));
+        }
+
+        private readonly object _breakpointLock = new object();
+        private readonly Dictionary<long, int> _requestedLines = new Dictionary<long, int>();
+        private readonly Dictionary<long, (bool Verified, int Line, string? Message)> _lastReported = new Dictionary<long, (bool, int, string?)>();
+
+        /// <summary>
+        /// The breakpoint as the client should see it: verified only once it is bound in the running target,
+        /// on the line it was really bound to, with the reason when it could not be bound.
+        /// </summary>
+        private Protocol.Breakpoint DescribeBreakpoint(int id, Mono.Debugging.Client.Breakpoint bp)
+        {
+            var status = _session?.GetBreakEventStatus(bp) ?? BreakEventStatus.NotBound;
+            var verified = status == BreakEventStatus.Bound;
+            string? message = null;
+            if (!verified)
+            {
+                message = _session?.GetBreakEventStatusMessage(bp);
+            }
+
+            return new Protocol.Breakpoint(id, verified, ConvertDebuggerLineToClient(bp.Line), message);
+        }
+
+        private void RememberReported(int id, Protocol.Breakpoint described)
+        {
+            lock (_breakpointLock)
+            {
+                _lastReported[id] = (described.verified, described.line, described.message);
+            }
+        }
+
+        /// <summary>
+        /// A breakpoint was bound, failed to bind or was moved by the debugger: tell the client, after the
+        /// request that created it has been answered.
+        /// </summary>
+        private void OnBreakpointChanged(object? sender, BreakpointEventArgs args)
+        {
+            var changed = args.Breakpoint;
+
+            RunAfterQueuedRequests(() =>
+            {
+                long id = -1;
+                lock (_breakpointLock)
+                {
+                    foreach (var entry in _breakpoints)
+                    {
+                        if (ReferenceEquals(entry.Value, changed))
+                        {
+                            id = entry.Key;
+                            break;
+                        }
+                    }
+                }
+
+                if (id < 0)
+                {
+                    return; // removed in the meantime
+                }
+
+                var described = DescribeBreakpoint((int)id, changed);
+
+                lock (_breakpointLock)
+                {
+                    if (_lastReported.TryGetValue(id, out var last) &&
+                        last.Verified == described.verified && last.Line == described.line && last.Message == described.message)
+                    {
+                        return; // nothing the client does not already know
+                    }
+
+                    _lastReported[id] = (described.verified, described.line, described.message);
+                }
+
+                DapLogger.Log(TRACE, "[breakpoint] {0} verified={1} line={2} {3}", id, described.verified, described.line, described.message ?? "");
+                SendEvent(new BreakpointEvent("changed", described));
+            });
         }
 
         private bool _warnedAboutRunningBreakpoint;
