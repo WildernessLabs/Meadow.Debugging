@@ -22,6 +22,17 @@ namespace Meadow.Debugging.Tests
             Assert.True(Parse(new { serial = "COM3", noDebug = true }).NoDebug);
         }
 
+        [Theory]
+        [InlineData(55555, false, true)]
+        [InlineData(0, false, false)]
+        [InlineData(1024, false, false)]
+        [InlineData(55555, true, false)]
+        public void IsDebugging_needs_a_debug_port_and_no_noDebug(int port, bool noDebug, bool expected)
+        {
+            var data = Parse(new { serial = "COM1", debugPort = port, noDebug });
+            Assert.Equal(expected, data.IsDebugging);
+        }
+
         [Fact]
         public void DebugPort_defaults_to_55555()
         {

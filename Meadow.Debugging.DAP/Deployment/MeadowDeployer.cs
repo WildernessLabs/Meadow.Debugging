@@ -31,9 +31,10 @@ namespace Meadow.Debugging.DAP.Deployment
         public string PortName { get; }
 
         /// <summary>
-        /// Set when the device has disappeared, so disposing does not try to talk to it.
+        /// When set, disposing leaves the runtime as it is instead of disabling it. Used when the device has
+        /// disappeared (nothing to talk to) and when the app was deployed without debugging and must keep running.
         /// </summary>
-        public bool SkipRuntimeDisable { get; set; }
+        public bool LeaveRuntimeRunning { get; set; }
 
         /// <summary>
         /// Create a new MeadowDeployer.
@@ -225,7 +226,7 @@ namespace Meadow.Debugging.DAP.Deployment
                     {
                         _meadowConnection.FileWriteProgress -= OnFileWriteProgress;
                         _meadowConnection.DeviceMessageReceived -= OnDeviceMessageReceived;
-                        if (!SkipRuntimeDisable)
+                        if (!LeaveRuntimeRunning)
                         {
                             try
                             {

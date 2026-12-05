@@ -35,6 +35,12 @@ namespace Meadow.Debugging.DAP.Utilities
         /// Standard DAP 'noDebug': deploy and run the app without attaching the debugger.
         /// </summary>
         public bool NoDebug { get; set; } = false;
+
+        /// <summary>
+        /// True when the debugger will attach. Without it (noDebug, or a debug port of 1024 or below) the app is only
+        /// deployed and started, and must be left running when the session ends.
+        /// </summary>
+        public bool IsDebugging => !NoDebug && DebugPort > 1024;
         public IReadOnlyDictionary<string, string>? MSBuildProperties { get; set; }
 
         private Dictionary<string, string> _debugInfoProps = new Dictionary<string, string>();

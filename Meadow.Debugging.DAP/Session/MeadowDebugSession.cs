@@ -338,7 +338,7 @@ namespace Meadow.Debugging.DAP.Session
                 var logger = new DebugSessionLogger(l => Log(l));
                 var deploymentCallbacks = new DeploymentCallbackAdapter(_eventEmitter);
 
-                var isDebugging = !launchOptions.NoDebug && launchOptions.DebugPort > 1024;
+                var isDebugging = launchOptions.IsDebugging;
 
                 _meadowDeployer = new MeadowDeployer(deploymentCallbacks, logger, launchOptions.Serial!, _ctsDeployMeadow.Token);
 
@@ -362,6 +362,12 @@ namespace Meadow.Debugging.DAP.Session
                 catch (Exception deployEx)
                 {
                     throw new InvalidOperationException($"Deployment/connection failed: {deployEx.Message}", deployEx);
+                }
+
+                if (!isDebugging)
+                {
+                    // Deploy without debugging: the app must keep running after the adapter goes away.
+                    _meadowDeployer.LeaveRuntimeRunning = true;
                 }
 
                 if (isDebugging)
@@ -636,7 +642,7 @@ namespace Meadow.Debugging.DAP.Session
                 if (_deviceLost && _meadowDeployer != null)
                 {
                     // The device is gone: do not try to talk to it.
-                    _meadowDeployer.SkipRuntimeDisable = true;
+                    _meadowDeployer.LeaveRuntimeRunning = true;
                 }
 
                 // Critical: Resume device first while everything is still running

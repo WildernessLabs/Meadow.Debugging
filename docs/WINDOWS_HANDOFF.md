@@ -124,6 +124,14 @@ The goal the user set: Visual Studio must become as stable as VS Code is with th
 - Treat the user's personal details as private; do not put them in anything that leaves the machine.
 - Tests: add a unit test for any adapter change (`Meadow.Debugging.Tests`, xunit). Device behaviour is checked by hand.
 
+## Backlog
+
+- **Deployment progress in VS Code.** Visual Studio shows deployment progress (the adapter sends DAP `progressStart`, `progressUpdate` and `progressEnd` events, only to clients that declare `supportsProgressReporting` in `initialize`; Visual Studio does). VS Code seems to show nothing comparable. It does not have to be a dialog: a notification, a status bar item or progress text in the Debug Console is enough. First check the VS Code adapter log: does `initialize` carry `supportsProgressReporting`, and are `E progressStart` events sent? If the events go out, the gap is in how VS Code or the extension shows them. If not, the capability is not being declared. Found while testing Visual Studio on Windows; not yet checked on the Mac.
+
+- **"Debugging ended unexpectedly" on Stop (Visual Studio).** Seen once, with `meadow-debugging.exe has exited with code 0xffffffff` in the Output window. Not reproduced since. The Debug Adapter Host log (`DebugAdapterHost.Logging /On /OutputWindow`) shows a clean protocol end: `disconnect` answered `success:true` in 5 ms, the adapter exits, no failed responses. The only host warning is our `terminated` event arriving after the session had ended (it could be skipped after a requested disconnect). The board ends DISABLED. Revisit only if a tester reproduces it; first suspect is the launch settings in `MeadowDebuggerLaunchProvider` (`Executable` is the adapter itself).
+- **Ctrl+F5 (run without debugging) does nothing visible in Visual Studio.** No output in the Meadow pane and the runtime stays disabled. `DapDeploymentHelper` has a 30 second timeout, an uncancellable stdout read and no `--log-dir`; `DeployAsync` returns silently in several cases. Behaves the same in VS 2022 and VS 2026.
+- Minor: add `Language`/`LanguageId` to `MeadowDebugAdapter.pkgdef` (VS warns about both); support `setVariable`; stop sending `terminated` after a requested disconnect; delete the `%TEMP%\meadow_debug_*.props` files.
+
 ## Results (fill in)
 
 | Test | Result | Notes |
