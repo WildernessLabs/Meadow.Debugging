@@ -175,3 +175,24 @@ namespace Meadow.Debugging.Tests
         }
     }
 }
+
+
+namespace Meadow.Debugging.Tests
+{
+    public class UnboundMessageTests
+    {
+        [Fact]
+        public void Before_the_app_starts_it_says_not_yet()
+        {
+            var m = Meadow.Debugging.DAP.Session.MeadowDebugSession.UnboundMessage(Mono.Debugging.Client.BreakEventStatus.NotBound, false, "not yet");
+            Assert.Equal("not yet", m);
+        }
+
+        [Fact]
+        public void After_the_app_starts_it_explains_lines_without_code()
+        {
+            var m = Meadow.Debugging.DAP.Session.MeadowDebugSession.UnboundMessage(Mono.Debugging.Client.BreakEventStatus.NotBound, true, "not yet");
+            Assert.Contains("no executable code", m);
+        }
+    }
+}

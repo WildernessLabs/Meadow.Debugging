@@ -67,6 +67,7 @@ namespace Meadow.Debugging.DAP.Session
         private string _previousLogMessage = string.Empty;
         private DevicePortWatcher? _deviceWatcher;
         private volatile bool _deviceLost;
+        private volatile bool _targetReady;
         private readonly object _cleanupLock = new object();
         private Task? _cleanupTask;
 
@@ -172,6 +173,8 @@ namespace Meadow.Debugging.DAP.Session
             _session.TargetReady += (sender, e) =>
             {
                 _activeProcess = _session?.GetProcesses().SingleOrDefault();
+                _targetReady = true;
+                ReportAllBreakpointsAgain();
             };
 
             _session.TargetExited += (sender, e) =>
@@ -883,10 +886,25 @@ namespace Meadow.Debugging.DAP.Session
             string? message = null;
             if (!verified)
             {
-                message = _session?.GetBreakEventStatusMessage(bp);
+                message = UnboundMessage(status, _targetReady, _session?.GetBreakEventStatusMessage(bp));
             }
 
             return new Protocol.Breakpoint(id, verified, ConvertDebuggerLineToClient(bp.Line), message);
+        }
+
+        /// <summary>
+        /// Why a breakpoint is not bound. Before the app has started "not yet" is accurate. Afterwards a line
+        /// that is still unbound is either in code that has not loaded or has no code at all (blank line,
+        /// comment, declaration), and the debugger cannot tell which, so say both.
+        /// </summary>
+        public static string? UnboundMessage(BreakEventStatus status, bool targetReady, string? debuggerMessage)
+        {
+            if (status == BreakEventStatus.NotBound && targetReady)
+            {
+                return "Not bound. Lines with no executable code (blank lines, comments, declarations) never bind; otherwise it binds when its code is loaded.";
+            }
+
+            return debuggerMessage;
         }
 
         private void RememberReported(int id, Protocol.Breakpoint described)
@@ -904,8 +922,29 @@ namespace Meadow.Debugging.DAP.Session
         private void OnBreakpointChanged(object? sender, BreakpointEventArgs args)
         {
             var changed = args.Breakpoint;
+            RunAfterQueuedRequests(() => ReportIfChanged(changed));
+        }
 
+        /// <summary>The wording for unbound breakpoints changes once the app is ready, so tell the client again.</summary>
+        private void ReportAllBreakpointsAgain()
+        {
             RunAfterQueuedRequests(() =>
+            {
+                List<Mono.Debugging.Client.Breakpoint> all;
+                lock (_breakpointLock)
+                {
+                    all = _breakpoints.Values.OfType<Mono.Debugging.Client.Breakpoint>().ToList();
+                }
+
+                foreach (var bp in all)
+                {
+                    ReportIfChanged(bp);
+                }
+            });
+        }
+
+        private void ReportIfChanged(Mono.Debugging.Client.Breakpoint changed)
+        {
             {
                 long id = -1;
                 lock (_breakpointLock)
@@ -940,7 +979,7 @@ namespace Meadow.Debugging.DAP.Session
 
                 DapLogger.Log(TRACE, "[breakpoint] {0} verified={1} line={2} {3}", id, described.verified, described.line, described.message ?? "");
                 SendEvent(new BreakpointEvent("changed", described));
-            });
+            }
         }
 
         private bool _warnedAboutRunningBreakpoint;
