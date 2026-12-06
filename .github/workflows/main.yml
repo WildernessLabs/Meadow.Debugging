@@ -23,14 +23,14 @@ jobs:
     
     steps:
     - name: Checkout Meadow.Debugging repo
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         path: Meadow.Debugging
         submodules: true
 
     - name: Checkout VSCode_Meadow_Extension side-by-side
       if: matrix.ide == 'vscode'
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/VSCode_Meadow_Extension
         path: VSCode_Meadow_Extension
@@ -38,7 +38,7 @@ jobs:
 
     - name: Checkout VS_Win_Meadow_Extension side-by-side
       if: matrix.ide == 'vs2022'
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/VS_Win_Meadow_Extension
         path: VS_Win_Meadow_Extension
@@ -46,49 +46,49 @@ jobs:
 
 #    - name: Checkout Rider_Meadow_Plugin side-by-side
 #      if: matrix.ide == 'rider'
-#      uses: actions/checkout@v4
+#      uses: actions/checkout@v7
 #      with:
 #        repository: WildernessLabs/Rider_Meadow_Plugin
 #        path: Rider_Meadow_Plugin
 #        ref: dominique-MigrateRiderPluginTov2
 
     - name: Checkout Meadow.CLI side-by-side
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/Meadow.CLI
         path: Meadow.CLI
         ref: develop
 
     - name: Checkout Meadow.Contracts side-by-side
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/Meadow.Contracts
         path: Meadow.Contracts
         ref: develop
     
     - name: Checkout Meadow.Units side-by-side
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/Meadow.Units
         path: Meadow.Units
         ref: develop
 
     - name: Checkout Meadow.Logging side-by-side
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/Meadow.Logging
         path: Meadow.Logging
         ref: develop
 
     - name: Setup .NET 8.0.x and 10.0.x
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: |
           8.0.x
           10.0.x
 
     - name: Setup NuGet
-      uses: NuGet/setup-nuget@v2
+      uses: NuGet/setup-nuget@v3
 
     - name: Install FallBack Sources
       run: |
@@ -97,7 +97,7 @@ jobs:
 
     - name: Setup Node.js 20 (for VSCode)
       if: matrix.ide == 'vscode'
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
         node-version: 20
 
@@ -109,7 +109,7 @@ jobs:
 
     - name: Add MSBuild to Path (Visual Studio 2022 or 2026, whichever the runner has)
       if: matrix.ide == 'vs2022'
-      uses: microsoft/setup-msbuild@v2
+      uses: microsoft/setup-msbuild@v3
       with:
         vs-version: '[17.0, 19.0)'
 
@@ -126,7 +126,7 @@ jobs:
 
     - name: Upload test results
       if: always() && matrix.ide == 'vscode'
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: meadow-debugging-test-results
         path: Meadow.Debugging/Meadow.Debugging.Tests/TestResults/*.trx
@@ -149,7 +149,7 @@ jobs:
 
     - name: Upload VSCode VSIX
       if: matrix.ide == 'vscode'
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: meadow-vscode-extension
         path: VSCode_Meadow_Extension/*.vsix
@@ -165,7 +165,7 @@ jobs:
 
     - name: Upload VS2022 VSIX
       if: matrix.ide == 'vs2022'
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: meadow-vs2022-extension
         path: |
@@ -201,7 +201,7 @@ jobs:
 
 #    - name: Upload Rider Plugin
 #      if: matrix.ide == 'rider'
-#      uses: actions/upload-artifact@v4
+#      uses: actions/upload-artifact@v7
 #      with:
 #        name: meadow-rider-plugin-${{ env.IDE_TOOLS_RELEASE_VERSION }}
 #        path: Rider_Meadow_Plugin/build/distributions/unpacked
