@@ -117,6 +117,19 @@ jobs:
         dotnet restore Meadow.Debugging/Meadow.Debugging.sln
         dotnet build Meadow.Debugging/Meadow.Debugging.sln -c Debug --no-restore -p:TargetIDE=${{ matrix.ide }}
 
+    # The tests cover the shared adapter only, so one matrix leg is enough.
+    - name: Run Meadow.Debugging tests
+      if: matrix.ide == 'vscode'
+      run: dotnet test Meadow.Debugging/Meadow.Debugging.Tests -c Debug --no-restore -p:TargetIDE=none --blame-hang-timeout 120s --blame-hang-dump-type none --logger "trx;LogFileName=test-results.trx"
+
+    - name: Upload test results
+      if: always() && matrix.ide == 'vscode'
+      uses: actions/upload-artifact@v4
+      with:
+        name: meadow-debugging-test-results
+        path: Meadow.Debugging/Meadow.Debugging.Tests/TestResults/*.trx
+        if-no-files-found: ignore
+
     # VSCode Build
     - name: Build VSCode WebPack
       if: matrix.ide == 'vscode'

@@ -13,6 +13,13 @@ namespace Meadow.Debugging.DAP.Protocol
             : base("initialized") { }
     }
 
+    public class BreakpointEvent : Event
+    {
+        public BreakpointEvent(string reason, Breakpoint breakpoint)
+            : base("breakpoint", new { reason, breakpoint })
+        { }
+    }
+
     public class StoppedEvent : Event
     {
         public StoppedEvent(int tid, string reasn, string? txt = null)
@@ -20,7 +27,9 @@ namespace Meadow.Debugging.DAP.Protocol
             {
                 threadId = tid,
                 reason = reasn,
-                text = txt
+                text = txt,
+                // The soft debugger suspends the whole VM, so every thread is stopped.
+                allThreadsStopped = true
             })
         { }
     }

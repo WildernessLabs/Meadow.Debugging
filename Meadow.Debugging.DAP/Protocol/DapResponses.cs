@@ -16,6 +16,7 @@ namespace Meadow.Debugging.DAP.Protocol
         public bool supportsConditionalBreakpoints;
         public bool supportsEvaluateForHovers;
         public bool supportsProgressReporting;
+        public bool supportsDelayedStackTraceLoading;
         public dynamic[]? exceptionBreakpointFilters;
     }
 
@@ -81,6 +82,12 @@ namespace Meadow.Debugging.DAP.Protocol
             result = value;
             variablesReference = reff;
         }
+    }
+
+    public class ContinueResponseBody : ResponseBody
+    {
+        // The soft debugger always resumes the whole VM.
+        public bool allThreadsContinued { get; } = true;
     }
 
     public class SetBreakpointsResponseBody : ResponseBody

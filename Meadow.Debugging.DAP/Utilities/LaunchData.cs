@@ -17,6 +17,30 @@ namespace Meadow.Debugging.DAP.Utilities
         public int DebugPort { get; set; } = -1;
         public string? Serial { get; set; }
         public bool SkipDeploy { get; set; } = false;
+
+        /// <summary>
+        /// Lets watch and hover expressions, property getters and ToString run code on the device.
+        /// Off by default: the Meadow runtime is only partly suspended at a stop, so running code can hang
+        /// the session or change the app's state.
+        /// </summary>
+        public bool AllowMethodEvaluation { get; set; } = false;
+
+        /// <summary>
+        /// Name of the IDE for messages ("Visual Studio"), for clients that do not send a usable clientName
+        /// in initialize. Empty keeps the name derived from initialize.
+        /// </summary>
+        public string? DebuggerName { get; set; }
+
+        /// <summary>
+        /// Standard DAP 'noDebug': deploy and run the app without attaching the debugger.
+        /// </summary>
+        public bool NoDebug { get; set; } = false;
+
+        /// <summary>
+        /// True when the debugger will attach. Without it (noDebug, or a debug port of 1024 or below) the app is only
+        /// deployed and started, and must be left running when the session ends.
+        /// </summary>
+        public bool IsDebugging => !NoDebug && DebugPort > 1024;
         public IReadOnlyDictionary<string, string>? MSBuildProperties { get; set; }
 
         private Dictionary<string, string> _debugInfoProps = new Dictionary<string, string>();
@@ -38,6 +62,9 @@ namespace Meadow.Debugging.DAP.Utilities
             Serial = GetString(args, propertyKeys.Serial);
             MSBuildPropertyFile = CleanseStringPaths(GetString(args, propertyKeys.MSBuildPropertyFile));
             SkipDeploy = GetBool(args, propertyKeys.SkipDeploy, false);
+            AllowMethodEvaluation = GetBool(args, "allowMethodEvaluation", false);
+            DebuggerName = GetString(args, "debuggerName");
+            NoDebug = GetBool(args, "noDebug", false);
         }
 
         public string? GetBuildProperty(string propertyName, string? defaultValue = null)
@@ -228,13 +255,40 @@ namespace Meadow.Debugging.DAP.Utilities
         public string SkipDeploy { get; set; } = "skipDeploy";
 
         /// <summary>
+        /// Name of the client these keys belong to (used for logging).
+        /// </summary>
+        public string Name { get; set; } = "vscode";
+
+        /// <summary>
         /// Default VSCode property keys.
         /// </summary>
-        public static LaunchPropertyKeys VSCode => new LaunchPropertyKeys();
+        public static LaunchPropertyKeys VSCode => new LaunchPropertyKeys { Name = "vscode" };
 
         /// <summary>
         /// Default Visual Studio property keys (same as VSCode for now).
         /// </summary>
-        public static LaunchPropertyKeys VisualStudio => new LaunchPropertyKeys();
+        public static LaunchPropertyKeys VisualStudio => new LaunchPropertyKeys { Name = "visualstudio" };
+
+        /// <summary>
+        /// Default Rider property keys (same as VSCode for now).
+        /// </summary>
+        public static LaunchPropertyKeys Rider => new LaunchPropertyKeys { Name = "rider" };
+
+        /// <summary>
+        /// Picks the keys for a client from the DAP 'clientID' (or a --client= value).
+        /// Matching is lenient because each IDE reports its own identifier; unknown clients get the VSCode keys.
+        /// </summary>
+        public static LaunchPropertyKeys ForClient(string? clientId)
+        {
+            var id = (clientId ?? string.Empty).Trim().ToLowerInvariant();
+
+            if (id.Contains("rider") || id.Contains("jetbrains") || id.Contains("intellij"))
+                return Rider;
+
+            if (id.Contains("visualstudio") || id == "vs" || id.StartsWith("vs2") || id.Contains("vs_") || id.Contains("vs-"))
+                return VisualStudio;
+
+            return VSCode;
+        }
     }
 }

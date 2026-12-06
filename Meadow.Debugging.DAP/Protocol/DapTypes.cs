@@ -116,13 +116,23 @@ namespace Meadow.Debugging.DAP.Protocol
 
     public class Breakpoint
     {
+        public int? id { get; }
         public bool verified { get; }
         public int line { get; }
+        public string? message { get; }
 
         public Breakpoint(bool verified, int line)
         {
             this.verified = verified;
             this.line = line;
+        }
+
+        public Breakpoint(int id, bool verified, int line, string? message)
+        {
+            this.id = id;
+            this.verified = verified;
+            this.line = line;
+            this.message = string.IsNullOrEmpty(message) ? null : message;
         }
     }
 }

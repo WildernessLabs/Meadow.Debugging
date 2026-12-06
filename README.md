@@ -164,6 +164,8 @@ meadow-debugging.exe --trace
 
 The --trace flag enables diagnostic tracing. You can add --log-file if you need file logging for troubleshooting during development.
 
+The adapter picks its launch property names from the `clientID` your client sends in `initialize` (VS Code, Visual Studio and Rider are recognised, anything else gets the VS Code names). Pass `--client=vscode|vs|rider` to force a choice.
+
 ### Step 4: Communicate via DAP
 
 Send DAP protocol messages to the adapter's stdin and read responses from stdout. The messages are newline-delimited JSON. Each message has a sequence number and type.

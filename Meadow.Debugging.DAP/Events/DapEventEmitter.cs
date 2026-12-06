@@ -37,7 +37,13 @@ namespace Meadow.Debugging.DAP.Events
 
         public void EmitDeploymentProgress(string fileName, uint percentage)
         {
-            // Standard DAP progress events — works with VS2022, VSCode, and any DAP client
+            // The spec only allows progress events when the client declared support for them.
+            if (_protocolServer is Session.DebugSession session && !session.ClientSupportsProgressReporting)
+            {
+                return;
+            }
+
+            // Standard DAP progress events, for any client that supports them
             if (_currentProgressId == null || _currentProgressFile != fileName)
             {
                 // End previous file's progress if switching files

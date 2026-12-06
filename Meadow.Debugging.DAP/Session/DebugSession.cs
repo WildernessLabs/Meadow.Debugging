@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Meadow.Debugging.DAP.Protocol;
 using Meadow.Debugging.DAP.Utilities;
@@ -16,7 +17,19 @@ namespace Meadow.Debugging.DAP.Session
     public abstract class DebugSession : ProtocolServer
     {
         private bool _clientLinesStartAt1 = true;
-        private bool _clientPathsAreURI = true;
+
+        /// <summary>
+        /// Whether the client declared support for progressStart/Update/End events.
+        /// </summary>
+        public bool ClientSupportsProgressReporting { get; private set; }
+
+        /// <summary>
+        /// Set when the client sent a disconnect request. The client already knows the session is over, so
+        /// there is nothing left to announce with a terminated event.
+        /// </summary>
+        protected bool DisconnectRequested { get; private set; }
+        // DAP default for pathFormat is 'path'.
+        private bool _clientPathsAreURI = false;
 
         public DebugSession()
         {
@@ -39,7 +52,72 @@ namespace Meadow.Debugging.DAP.Session
             SendMessage(response);
         }
 
+        // Requests that must never wait behind other work (they end or inspect the session itself).
+        private static readonly HashSet<string> ImmediateCommands = new HashSet<string> { "initialize", "disconnect", "pause" };
+
+        private readonly object _queueLock = new object();
+        private Task _queueTail = Task.CompletedTask;
+
+        /// <summary>
+        /// How long a queued request may run before it is answered with a timeout error.
+        /// </summary>
+        protected virtual int RequestTimeoutMs => 30000;
+
+        /// <summary>
+        /// Requests run on an ordered queue, off the read loop, so one slow or stuck debugger call can
+        /// never prevent disconnect (or the next message) from being read. Order is preserved, which
+        /// matters for setBreakpoints before configurationDone.
+        /// </summary>
         protected override void DispatchRequest(string command, dynamic args, Response response)
+        {
+            if (ImmediateCommands.Contains(command))
+            {
+                ProcessRequest(command, args, response);
+                return;
+            }
+
+            object? queuedArgs = args;
+            lock (_queueLock)
+            {
+                _queueTail = _queueTail.ContinueWith(_ => RunQueuedAsync(command, queuedArgs, response), TaskScheduler.Default).Unwrap();
+            }
+        }
+
+        /// <summary>
+        /// Runs an action after every request queued so far has finished. Used for events that describe the
+        /// outcome of a request, so the event can never reach the client before that request's response.
+        /// </summary>
+        protected void RunAfterQueuedRequests(Action action)
+        {
+            lock (_queueLock)
+            {
+                _queueTail = _queueTail.ContinueWith(_ =>
+                {
+                    try
+                    {
+                        action();
+                    }
+                    catch (Exception ex)
+                    {
+                        DapLogger.Log("Queued action failed: {0}", ex);
+                    }
+                }, TaskScheduler.Default);
+            }
+        }
+
+        private async Task RunQueuedAsync(string command, object? args, Response response)
+        {
+            var work = Task.Run(() => { ProcessRequest(command, args, response); });
+            var finished = await Task.WhenAny(work, Task.Delay(RequestTimeoutMs)).ConfigureAwait(false);
+            if (finished != work)
+            {
+                DapLogger.Log("Request '{0}' timed out after {1} ms", command, RequestTimeoutMs);
+                // Ignored if the handler answered in the meantime.
+                SendErrorResponse(response, 1105, "request '{_request}' timed out", new { _request = command });
+            }
+        }
+
+        private void ProcessRequest(string command, dynamic args, Response response)
         {
             if (args == null)
             {
@@ -55,6 +133,7 @@ namespace Meadow.Debugging.DAP.Session
                         {
                             _clientLinesStartAt1 = (bool)args.linesStartAt1;
                         }
+                        ClientSupportsProgressReporting = args.supportsProgressReporting != null && (bool)args.supportsProgressReporting;
                         var pathFormat = (string)args.pathFormat;
                         if (pathFormat != null)
                         {
@@ -75,15 +154,13 @@ namespace Meadow.Debugging.DAP.Session
                         break;
 
                     case "launch":
-                        try
-                        {
-                            Task launchTask = Launch(response, args);
-                            launchTask.GetAwaiter().GetResult();
-                        }
-                        catch (Exception ex)
-                        {
-                            try { DapLogger.Log("LAUNCH EXCEPTION: {0}: {1}", ex.GetType().Name, ex.Message); } catch { }
-                        }
+                        // Launch can take minutes (deploy), so it must not block the read loop:
+                        // disconnect, pause and breakpoint requests have to stay serviceable.
+                        _ = RunLaunchAsync(response, args);
+                        break;
+
+                    case "configurationDone":
+                        ConfigurationDone(response, args);
                         break;
 
                     case "attach":
@@ -91,6 +168,7 @@ namespace Meadow.Debugging.DAP.Session
                         break;
 
                     case "disconnect":
+                        DisconnectRequested = true;
                         Disconnect(response, args).GetAwaiter().GetResult();
                         break;
 
@@ -167,6 +245,25 @@ namespace Meadow.Debugging.DAP.Session
             }
         }
 
+        private async Task RunLaunchAsync(Response response, dynamic args)
+        {
+            try
+            {
+                await Launch(response, args).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                DapLogger.Log("LAUNCH EXCEPTION: {0}: {1}", ex.GetType().Name, ex.Message);
+                // Ignored by SendMessage if Launch already responded.
+                SendErrorResponse(response, 3002, "Launch failed: {_reason}", new { _reason = ex.Message });
+            }
+        }
+
+        public virtual void ConfigurationDone(Response response, dynamic arguments)
+        {
+            SendResponse(response);
+        }
+
         public abstract void Initialize(Response response, dynamic args);
 
         public abstract Task Launch(Response response, dynamic arguments);
@@ -177,10 +274,13 @@ namespace Meadow.Debugging.DAP.Session
 
         public virtual void SetFunctionBreakpoints(Response response, dynamic arguments)
         {
+            // Not supported: still answer, otherwise the client waits forever.
+            SendResponse(response, new SetBreakpointsResponseBody());
         }
 
         public virtual void SetExceptionBreakpoints(Response response, dynamic arguments)
         {
+            SendResponse(response);
         }
 
         public abstract void SetBreakpoints(Response response, dynamic arguments);
@@ -253,8 +353,8 @@ namespace Meadow.Debugging.DAP.Session
                     Uri uri = new Uri(clientPath);
                     return uri.LocalPath;
                 }
-                DapLogger.Log("path not well formed: '{0}'", clientPath);
-                return null;
+                // Not a URI: some clients send plain paths regardless of pathFormat.
+                return clientPath;
             }
             else
             {

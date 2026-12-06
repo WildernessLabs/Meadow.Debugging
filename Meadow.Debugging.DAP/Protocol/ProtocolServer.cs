@@ -37,6 +37,7 @@ namespace Meadow.Debugging.DAP.Protocol
         private int _bodyLength;
 
         private bool _stopRequested;
+        private readonly TaskCompletionSource<bool> _stopSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public ProtocolServer()
         {
@@ -55,7 +56,15 @@ namespace Meadow.Debugging.DAP.Protocol
             _stopRequested = false;
             while (!_stopRequested)
             {
-                var read = await inputStream.ReadAsync(buffer, 0, buffer.Length);
+                // Race the read against Stop(), otherwise a stop only takes effect when the
+                // client sends more data or closes the stream.
+                var readTask = inputStream.ReadAsync(buffer, 0, buffer.Length);
+                var finished = await Task.WhenAny(readTask, _stopSignal.Task);
+                if (finished != readTask)
+                {
+                    break;
+                }
+                var read = await readTask;
 
                 if (read == 0)
                 {
@@ -74,6 +83,7 @@ namespace Meadow.Debugging.DAP.Protocol
         public void Stop()
         {
             _stopRequested = true;
+            _stopSignal.TrySetResult(true);
         }
 
         public void SendEvent(Event e)
@@ -203,6 +213,17 @@ namespace Meadow.Debugging.DAP.Protocol
         {
             lock (_sendLock)
             {
+                if (message is Response sentResponse)
+                {
+                    // DAP allows exactly one response per request; drop any duplicate.
+                    if (sentResponse.Sent)
+                    {
+                        DapLogger.Log("Dropped duplicate response for '{0}' (request_seq {1})", sentResponse.command, sentResponse.request_seq);
+                        return;
+                    }
+                    sentResponse.Sent = true;
+                }
+
                 if (message.seq == 0)
                 {
                     message.seq = _sequenceNumber++;
@@ -230,7 +251,8 @@ namespace Meadow.Debugging.DAP.Protocol
 
         private static byte[] ConvertToBytes(ProtocolMessage request)
         {
-            var asJson = JsonConvert.SerializeObject(request);
+            // Omit nulls: stricter clients reject e.g. "body":null.
+            var asJson = JsonConvert.SerializeObject(request, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
             byte[] jsonBytes = Encoding.UTF8.GetBytes(asJson);
 
             string header = $"Content-Length: {jsonBytes.Length}{TWO_CRLF}";
