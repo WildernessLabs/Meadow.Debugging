@@ -31,6 +31,12 @@ namespace Meadow.Debugging.DAP.Deployment
         public string PortName { get; }
 
         /// <summary>
+        /// When set, disposing leaves the runtime as it is instead of disabling it. Used when the device has
+        /// disappeared (nothing to talk to) and when the app was deployed without debugging and must keep running.
+        /// </summary>
+        public bool LeaveRuntimeRunning { get; set; }
+
+        /// <summary>
         /// Create a new MeadowDeployer.
         /// </summary>
         /// <param name="callbacks">Callbacks for deployment events</param>
@@ -76,7 +82,27 @@ namespace Meadow.Debugging.DAP.Deployment
 
             _meadowConnection.DeviceMessageReceived += OnDeviceMessageReceived;
 
-            await _meadowConnection.WaitForMeadowAttach(_cancellationToken);
+            await AttachAsync(_meadowConnection);
+
+            // The app already on the device has to be started in debug mode, exactly as after a deploy. A normal
+            // stop leaves the runtime disabled, so nothing would run and no breakpoint could ever be hit; an app
+            // that is already running was started without the debugger, so it is restarted.
+            try
+            {
+                if (await _meadowConnection.IsRuntimeEnabled(_cancellationToken))
+                {
+                    _logger.LogInformation("Restarting the app so the debugger can attach...");
+                    await _meadowConnection.RuntimeDisable(_cancellationToken);
+                    await Task.Delay(1500, _cancellationToken);
+                }
+
+                await _meadowConnection.RuntimeEnable(_cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _callbacks.OnError($"Unable to start the app on the device: {ex.Message}", ex);
+                throw;
+            }
 
             return _meadowConnection;
         }
@@ -108,7 +134,7 @@ namespace Meadow.Debugging.DAP.Deployment
             try
             {
                 _logger.LogInformation("Checking runtime state...");
-                await _meadowConnection.WaitForMeadowAttach(_cancellationToken);
+                await AttachAsync(_meadowConnection);
 
                 if (await _meadowConnection.IsRuntimeEnabled(_cancellationToken))
                 {
@@ -163,6 +189,17 @@ namespace Meadow.Debugging.DAP.Deployment
             }
         }
 
+        /// <summary>
+        /// Opens the port and probes the device so it answers. WaitForMeadowAttach on its own only waits
+        /// passively for the device to speak, which never happens when the running app is quiet.
+        /// This mirrors what the Meadow CLI does before every device command.
+        /// </summary>
+        private async Task AttachAsync(IMeadowConnection connection)
+        {
+            await connection.Attach(_cancellationToken);
+            await connection.WaitForMeadowAttach(_cancellationToken);
+        }
+
         private void OnFileWriteProgress(object? sender, (string fileName, long completed, long total) e)
         {
             _callbacks.OnFileProgress(e.fileName, e.completed, e.total);
@@ -189,9 +226,28 @@ namespace Meadow.Debugging.DAP.Deployment
                     {
                         _meadowConnection.FileWriteProgress -= OnFileWriteProgress;
                         _meadowConnection.DeviceMessageReceived -= OnDeviceMessageReceived;
+                        if (!LeaveRuntimeRunning)
+                        {
+                            try
+                            {
+                                // Own short timeout: the session token may already be cancelled. The wait is
+                                // bounded because HCom can block forever on a port that has gone away.
+                                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                                var connection = _meadowConnection;
+                                var disable = Task.Run(() => connection.RuntimeDisable(cts.Token));
+                                disable.Wait(TimeSpan.FromSeconds(6));
+                            }
+                            catch
+                            {
+                                // Ignore errors during cleanup
+                            }
+                        }
+
                         try
                         {
-                            _meadowConnection.RuntimeDisable(_cancellationToken).GetAwaiter().GetResult();
+                            // Release the serial port so the next session or the CLI can open it.
+                            _meadowConnection.Detach();
+                            _meadowConnection.Dispose();
                         }
                         catch
                         {

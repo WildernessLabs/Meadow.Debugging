@@ -17,76 +17,78 @@ jobs:
     runs-on: windows-latest
     strategy:
       matrix:
-        ide: [vscode, vs2022, rider]
+        ide: [vscode, vs2022]  # rider is not supported right now, see the commented Rider steps below
       fail-fast: false
     name: Build ${{ matrix.ide }} Extension
     
     steps:
     - name: Checkout Meadow.Debugging repo
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         path: Meadow.Debugging
         submodules: true
 
     - name: Checkout VSCode_Meadow_Extension side-by-side
       if: matrix.ide == 'vscode'
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/VSCode_Meadow_Extension
         path: VSCode_Meadow_Extension
-        ref: dominique-DAPRefactor
+        ref: dap-reliability
 
     - name: Checkout VS_Win_Meadow_Extension side-by-side
       if: matrix.ide == 'vs2022'
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/VS_Win_Meadow_Extension
         path: VS_Win_Meadow_Extension
-        ref: dominique-DAPRefactor
+        ref: dap-vs-reliability
 
-    - name: Checkout Rider_Meadow_Plugin side-by-side
-      if: matrix.ide == 'rider'
-      uses: actions/checkout@v4
-      with:
-        repository: WildernessLabs/Rider_Meadow_Plugin
-        path: Rider_Meadow_Plugin
-        ref: dominique-DAPRefactor
+#    - name: Checkout Rider_Meadow_Plugin side-by-side
+#      if: matrix.ide == 'rider'
+#      uses: actions/checkout@v7
+#      with:
+#        repository: WildernessLabs/Rider_Meadow_Plugin
+#        path: Rider_Meadow_Plugin
+#        ref: dominique-MigrateRiderPluginTov2
 
     - name: Checkout Meadow.CLI side-by-side
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/Meadow.CLI
         path: Meadow.CLI
         ref: develop
 
     - name: Checkout Meadow.Contracts side-by-side
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/Meadow.Contracts
         path: Meadow.Contracts
         ref: develop
     
     - name: Checkout Meadow.Units side-by-side
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/Meadow.Units
         path: Meadow.Units
         ref: develop
 
     - name: Checkout Meadow.Logging side-by-side
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: WildernessLabs/Meadow.Logging
         path: Meadow.Logging
         ref: develop
 
-    - name: Setup .NET 8.0.x
-      uses: actions/setup-dotnet@v4
+    - name: Setup .NET 8.0.x and 10.0.x
+      uses: actions/setup-dotnet@v6
       with:
-        dotnet-version: 8.0.x
+        dotnet-version: |
+          8.0.x
+          10.0.x
 
     - name: Setup NuGet
-      uses: NuGet/setup-nuget@v2
+      uses: NuGet/setup-nuget@v3
 
     - name: Install FallBack Sources
       run: |
@@ -95,7 +97,7 @@ jobs:
 
     - name: Setup Node.js 20 (for VSCode)
       if: matrix.ide == 'vscode'
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
         node-version: 20
 
@@ -105,17 +107,30 @@ jobs:
         npm i -g @vscode/vsce
         npm i -g @vscode/debugprotocol
 
-    - name: Add MSBuild to Path (for VS2022)
+    - name: Add MSBuild to Path (Visual Studio 2022 or 2026, whichever the runner has)
       if: matrix.ide == 'vs2022'
-      uses: microsoft/setup-msbuild@v2
+      uses: microsoft/setup-msbuild@v3
       with:
-        vs-version: '[17.0, 18.0)'
+        vs-version: '[17.0, 19.0)'
 
     # Build Meadow.Debugging (copies DAP files to sibling extension repos)
     - name: Build Meadow.Debugging
       run: |
         dotnet restore Meadow.Debugging/Meadow.Debugging.sln
         dotnet build Meadow.Debugging/Meadow.Debugging.sln -c Debug --no-restore -p:TargetIDE=${{ matrix.ide }}
+
+    # The tests cover the shared adapter only, so one matrix leg is enough.
+    - name: Run Meadow.Debugging tests
+      if: matrix.ide == 'vscode'
+      run: dotnet test Meadow.Debugging/Meadow.Debugging.Tests -c Debug --no-restore -p:TargetIDE=none --blame-hang-timeout 120s --blame-hang-dump-type none --logger "trx;LogFileName=test-results.trx"
+
+    - name: Upload test results
+      if: always() && matrix.ide == 'vscode'
+      uses: actions/upload-artifact@v7
+      with:
+        name: meadow-debugging-test-results
+        path: Meadow.Debugging/Meadow.Debugging.Tests/TestResults/*.trx
+        if-no-files-found: ignore
 
     # VSCode Build
     - name: Build VSCode WebPack
@@ -134,7 +149,7 @@ jobs:
 
     - name: Upload VSCode VSIX
       if: matrix.ide == 'vscode'
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: meadow-vscode-extension
         path: VSCode_Meadow_Extension/*.vsix
@@ -142,53 +157,51 @@ jobs:
     # VS2022 Build
     - name: Restore VS2022 dependencies
       if: matrix.ide == 'vs2022'
-      run: msbuild VS_Win_Meadow_Extension/VS_Meadow_Extension.2022.sln /t:Restore /p:Configuration=Release
+      run: msbuild VS_Win_Meadow_Extension/VS_Meadow_Extension.sln /t:Restore /p:Configuration=Release
 
     - name: Build VS2022 Extension
       if: matrix.ide == 'vs2022'
-      run: msbuild VS_Win_Meadow_Extension/VS_Meadow_Extension.2022.sln /t:Rebuild /p:Configuration=Release
-      env:
-        DevEnvDir: 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE'
+      run: msbuild VS_Win_Meadow_Extension/VS_Meadow_Extension.sln /t:Rebuild /p:Configuration=Release
 
     - name: Upload VS2022 VSIX
       if: matrix.ide == 'vs2022'
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: meadow-vs2022-extension
         path: |
-          VS_Win_Meadow_Extension/VS_Meadow_Extension/VS_Meadow_Extension.2022/bin/Release/*.vsix
+          VS_Win_Meadow_Extension/VS_Meadow_Extension/bin/Release/*.vsix
 
-    # Rider Build
-    - name: Prepare build
-      if: matrix.ide == 'rider'
-      run: ./gradlew prepare
-      working-directory: Rider_Meadow_Plugin
+    # Rider Build (not supported right now, so it is commented out; remove the leading # to bring it back and add rider to the matrix)
+#    - name: Prepare build
+#      if: matrix.ide == 'rider'
+#      run: ./gradlew prepare
+#      working-directory: Rider_Meadow_Plugin
         
-    - name: Build Rider Backend
-      if: matrix.ide == 'rider'
-      run: dotnet build Rider_Meadow_Plugin -c Release
+#    - name: Build Rider Backend
+#      if: matrix.ide == 'rider'
+#      run: dotnet build Rider_Meadow_Plugin -c Release
 
-    - name: Build Rider Distribution
-      if: matrix.ide == 'rider'
-      run: ./gradlew -PbuildConfiguration=Release -PbuildNumber=${{ github.run_number }} buildPlugin
-      working-directory: Rider_Meadow_Plugin
+#    - name: Build Rider Distribution
+#      if: matrix.ide == 'rider'
+#      run: ./gradlew -PbuildConfiguration=Release -PbuildNumber=${{ github.run_number }} buildPlugin
+#      working-directory: Rider_Meadow_Plugin
 
-    - name: Unpack Rider distribution
-      if: matrix.ide == 'rider'
-      shell: pwsh
-      run: Rider_Meadow_Plugin/scripts/Unpack-Distribution.ps1
+#    - name: Unpack Rider distribution
+#      if: matrix.ide == 'rider'
+#      shell: pwsh
+#      run: Rider_Meadow_Plugin/scripts/Unpack-Distribution.ps1
 
-    - name: Read Rider version
-      if: matrix.ide == 'rider'
-      id: read_version
-      run: |
-        $content = Get-Content Rider_Meadow_Plugin/gradle.properties | Select-String 'pluginVersion='
-        $version = $content -replace 'pluginVersion=', ''
-        echo "plugin_version=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+#    - name: Read Rider version
+#      if: matrix.ide == 'rider'
+#      id: read_version
+#      run: |
+#        $content = Get-Content Rider_Meadow_Plugin/gradle.properties | Select-String 'pluginVersion='
+#        $version = $content -replace 'pluginVersion=', ''
+#        echo "plugin_version=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-    - name: Upload Rider Plugin
-      if: matrix.ide == 'rider'
-      uses: actions/upload-artifact@v4
-      with:
-        name: meadow-rider-plugin-${{ env.IDE_TOOLS_RELEASE_VERSION }}
-        path: Rider_Meadow_Plugin/build/distributions/unpacked
+#    - name: Upload Rider Plugin
+#      if: matrix.ide == 'rider'
+#      uses: actions/upload-artifact@v7
+#      with:
+#        name: meadow-rider-plugin-${{ env.IDE_TOOLS_RELEASE_VERSION }}
+#        path: Rider_Meadow_Plugin/build/distributions/unpacked

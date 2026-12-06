@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFramework>net8.0</TargetFramework>
+		<!-- net8.0 is what the IDE extensions ship (it also runs on newer runtimes). net10.0 is built and tested as well
+		     when the SDK is 10 or later, ready for when net8.0 is dropped. -->
+		<TargetFrameworks>net8.0</TargetFrameworks>
+		<TargetFrameworks Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '10.0'))">net8.0;net10.0</TargetFrameworks>
 		<LangVersion>10.0</LangVersion>
 		<RootNamespace>Meadow.Debugging.DAP</RootNamespace>
 		<AssemblyName>Meadow.Debugging.DAP</AssemblyName>

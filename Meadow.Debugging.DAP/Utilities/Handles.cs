@@ -23,24 +23,36 @@ namespace Meadow.Debugging.DAP.Utilities
             _handleMap = new Dictionary<int, T>();
         }
 
+        // Handles are created on request threads and reset from debugger event threads.
+        private readonly object _lock = new object();
+
         public void Reset()
         {
-            _nextHandle = START_HANDLE;
-            _handleMap.Clear();
+            lock (_lock)
+            {
+                _nextHandle = START_HANDLE;
+                _handleMap.Clear();
+            }
         }
 
         public int Create(T value)
         {
-            var handle = _nextHandle++;
-            _handleMap[handle] = value;
-            return handle;
+            lock (_lock)
+            {
+                var handle = _nextHandle++;
+                _handleMap[handle] = value;
+                return handle;
+            }
         }
 
         public bool TryGet(int handle, out T? value)
         {
-            if (_handleMap.TryGetValue(handle, out value!))
+            lock (_lock)
             {
-                return true;
+                if (_handleMap.TryGetValue(handle, out value!))
+                {
+                    return true;
+                }
             }
             value = default;
             return false;
@@ -48,9 +60,12 @@ namespace Meadow.Debugging.DAP.Utilities
 
         public T? Get(int handle, T? dflt)
         {
-            if (_handleMap.TryGetValue(handle, out var value))
+            lock (_lock)
             {
-                return value;
+                if (_handleMap.TryGetValue(handle, out var value))
+                {
+                    return value;
+                }
             }
             return dflt;
         }
