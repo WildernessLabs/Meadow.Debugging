@@ -34,7 +34,7 @@ jobs:
       with:
         repository: WildernessLabs/VSCode_Meadow_Extension
         path: VSCode_Meadow_Extension
-        ref: dominique-DAPRefactor
+        ref: dap-reliability
 
     - name: Checkout VS_Win_Meadow_Extension side-by-side
       if: matrix.ide == 'vs2022'
@@ -42,7 +42,7 @@ jobs:
       with:
         repository: WildernessLabs/VS_Win_Meadow_Extension
         path: VS_Win_Meadow_Extension
-        ref: dominique-DAPRefactor
+        ref: dap-vs-reliability
 
     - name: Checkout Rider_Meadow_Plugin side-by-side
       if: matrix.ide == 'rider'
@@ -50,7 +50,7 @@ jobs:
       with:
         repository: WildernessLabs/Rider_Meadow_Plugin
         path: Rider_Meadow_Plugin
-        ref: dominique-DAPRefactor
+        ref: dominique-MigrateRiderPluginTov2
 
     - name: Checkout Meadow.CLI side-by-side
       uses: actions/checkout@v4
@@ -105,11 +105,11 @@ jobs:
         npm i -g @vscode/vsce
         npm i -g @vscode/debugprotocol
 
-    - name: Add MSBuild to Path (for VS2022)
+    - name: Add MSBuild to Path (Visual Studio 2022 or 2026, whichever the runner has)
       if: matrix.ide == 'vs2022'
       uses: microsoft/setup-msbuild@v2
       with:
-        vs-version: '[17.0, 18.0)'
+        vs-version: '[17.0, 19.0)'
 
     # Build Meadow.Debugging (copies DAP files to sibling extension repos)
     - name: Build Meadow.Debugging
@@ -155,13 +155,11 @@ jobs:
     # VS2022 Build
     - name: Restore VS2022 dependencies
       if: matrix.ide == 'vs2022'
-      run: msbuild VS_Win_Meadow_Extension/VS_Meadow_Extension.2022.sln /t:Restore /p:Configuration=Release
+      run: msbuild VS_Win_Meadow_Extension/VS_Meadow_Extension.sln /t:Restore /p:Configuration=Release
 
     - name: Build VS2022 Extension
       if: matrix.ide == 'vs2022'
-      run: msbuild VS_Win_Meadow_Extension/VS_Meadow_Extension.2022.sln /t:Rebuild /p:Configuration=Release
-      env:
-        DevEnvDir: 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE'
+      run: msbuild VS_Win_Meadow_Extension/VS_Meadow_Extension.sln /t:Rebuild /p:Configuration=Release
 
     - name: Upload VS2022 VSIX
       if: matrix.ide == 'vs2022'
@@ -169,7 +167,7 @@ jobs:
       with:
         name: meadow-vs2022-extension
         path: |
-          VS_Win_Meadow_Extension/VS_Meadow_Extension/VS_Meadow_Extension.2022/bin/Release/*.vsix
+          VS_Win_Meadow_Extension/VS_Meadow_Extension/bin/Release/*.vsix
 
     # Rider Build
     - name: Prepare build
