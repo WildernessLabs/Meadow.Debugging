@@ -17,7 +17,7 @@ jobs:
     runs-on: windows-latest
     strategy:
       matrix:
-        ide: [vscode, vs2022, rider]
+        ide: [vscode, vs2022]  # rider is not supported right now, see the commented Rider steps below
       fail-fast: false
     name: Build ${{ matrix.ide }} Extension
     
@@ -44,13 +44,13 @@ jobs:
         path: VS_Win_Meadow_Extension
         ref: dap-vs-reliability
 
-    - name: Checkout Rider_Meadow_Plugin side-by-side
-      if: matrix.ide == 'rider'
-      uses: actions/checkout@v4
-      with:
-        repository: WildernessLabs/Rider_Meadow_Plugin
-        path: Rider_Meadow_Plugin
-        ref: dominique-MigrateRiderPluginTov2
+#    - name: Checkout Rider_Meadow_Plugin side-by-side
+#      if: matrix.ide == 'rider'
+#      uses: actions/checkout@v4
+#      with:
+#        repository: WildernessLabs/Rider_Meadow_Plugin
+#        path: Rider_Meadow_Plugin
+#        ref: dominique-MigrateRiderPluginTov2
 
     - name: Checkout Meadow.CLI side-by-side
       uses: actions/checkout@v4
@@ -169,37 +169,37 @@ jobs:
         path: |
           VS_Win_Meadow_Extension/VS_Meadow_Extension/bin/Release/*.vsix
 
-    # Rider Build
-    - name: Prepare build
-      if: matrix.ide == 'rider'
-      run: ./gradlew prepare
-      working-directory: Rider_Meadow_Plugin
+    # Rider Build (not supported right now, so it is commented out; remove the leading # to bring it back and add rider to the matrix)
+#    - name: Prepare build
+#      if: matrix.ide == 'rider'
+#      run: ./gradlew prepare
+#      working-directory: Rider_Meadow_Plugin
         
-    - name: Build Rider Backend
-      if: matrix.ide == 'rider'
-      run: dotnet build Rider_Meadow_Plugin -c Release
+#    - name: Build Rider Backend
+#      if: matrix.ide == 'rider'
+#      run: dotnet build Rider_Meadow_Plugin -c Release
 
-    - name: Build Rider Distribution
-      if: matrix.ide == 'rider'
-      run: ./gradlew -PbuildConfiguration=Release -PbuildNumber=${{ github.run_number }} buildPlugin
-      working-directory: Rider_Meadow_Plugin
+#    - name: Build Rider Distribution
+#      if: matrix.ide == 'rider'
+#      run: ./gradlew -PbuildConfiguration=Release -PbuildNumber=${{ github.run_number }} buildPlugin
+#      working-directory: Rider_Meadow_Plugin
 
-    - name: Unpack Rider distribution
-      if: matrix.ide == 'rider'
-      shell: pwsh
-      run: Rider_Meadow_Plugin/scripts/Unpack-Distribution.ps1
+#    - name: Unpack Rider distribution
+#      if: matrix.ide == 'rider'
+#      shell: pwsh
+#      run: Rider_Meadow_Plugin/scripts/Unpack-Distribution.ps1
 
-    - name: Read Rider version
-      if: matrix.ide == 'rider'
-      id: read_version
-      run: |
-        $content = Get-Content Rider_Meadow_Plugin/gradle.properties | Select-String 'pluginVersion='
-        $version = $content -replace 'pluginVersion=', ''
-        echo "plugin_version=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+#    - name: Read Rider version
+#      if: matrix.ide == 'rider'
+#      id: read_version
+#      run: |
+#        $content = Get-Content Rider_Meadow_Plugin/gradle.properties | Select-String 'pluginVersion='
+#        $version = $content -replace 'pluginVersion=', ''
+#        echo "plugin_version=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-    - name: Upload Rider Plugin
-      if: matrix.ide == 'rider'
-      uses: actions/upload-artifact@v4
-      with:
-        name: meadow-rider-plugin-${{ env.IDE_TOOLS_RELEASE_VERSION }}
-        path: Rider_Meadow_Plugin/build/distributions/unpacked
+#    - name: Upload Rider Plugin
+#      if: matrix.ide == 'rider'
+#      uses: actions/upload-artifact@v4
+#      with:
+#        name: meadow-rider-plugin-${{ env.IDE_TOOLS_RELEASE_VERSION }}
+#        path: Rider_Meadow_Plugin/build/distributions/unpacked
