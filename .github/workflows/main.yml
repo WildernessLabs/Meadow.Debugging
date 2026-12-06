@@ -80,10 +80,12 @@ jobs:
         path: Meadow.Logging
         ref: develop
 
-    - name: Setup .NET 8.0.x
+    - name: Setup .NET 8.0.x and 10.0.x
       uses: actions/setup-dotnet@v4
       with:
-        dotnet-version: 8.0.x
+        dotnet-version: |
+          8.0.x
+          10.0.x
 
     - name: Setup NuGet
       uses: NuGet/setup-nuget@v2
