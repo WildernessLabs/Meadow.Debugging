@@ -154,6 +154,12 @@ namespace Meadow.Debugging.DAP.Session
                         break;
 
                     case "launch":
+                        // Some clients (Rider 2026.3) cannot declare progress support in initialize, so they ask here.
+                        if (args.supportsProgressReporting != null && (bool)args.supportsProgressReporting)
+                        {
+                            ClientSupportsProgressReporting = true;
+                        }
+
                         // Launch can take minutes (deploy), so it must not block the read loop:
                         // disconnect, pause and breakpoint requests have to stay serviceable.
                         _ = RunLaunchAsync(response, args);
