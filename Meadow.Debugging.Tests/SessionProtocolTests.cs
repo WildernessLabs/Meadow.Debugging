@@ -129,6 +129,20 @@ namespace Meadow.Debugging.Tests
             Assert.Equal(1, responses);
         }
 
+        [Theory]
+        [InlineData(false, null, false)]
+        [InlineData(false, true, true)]
+        [InlineData(true, null, true)]
+        [InlineData(true, false, true)]
+        public void Progress_support_can_be_declared_in_initialize_or_launch(bool atInitialize, bool? atLaunch, bool expected)
+        {
+            using var client = new DapClient();
+            client.Call("initialize", new { supportsProgressReporting = atInitialize });
+            client.Call("launch", atLaunch == null ? new { } : (object)new { supportsProgressReporting = atLaunch.Value });
+
+            Assert.Equal(expected, client.Session.ClientSupportsProgressReporting);
+        }
+
         [Fact]
         public void Requests_are_serviced_while_launch_is_running_or_failing()
         {
