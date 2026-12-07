@@ -31,6 +31,17 @@ namespace Meadow.Debugging.DAP.Deployment
         public string PortName { get; }
 
         /// <summary>
+        /// The OS version the device reported, empty until it has been asked.
+        /// </summary>
+        public string OsVersion { get; private set; } = string.Empty;
+
+        /// <summary>
+        /// The project file or folder, and the configuration. Needed to publish for Meadow OS 3.x.
+        /// </summary>
+        public string? ProjectPath { get; set; }
+        public string ProjectConfiguration { get; set; } = "Debug";
+
+        /// <summary>
         /// When set, disposing leaves the runtime as it is instead of disabling it. Used when the device has
         /// disappeared (nothing to talk to) and when the app was deployed without debugging and must keep running.
         /// </summary>
@@ -83,6 +94,17 @@ namespace Meadow.Debugging.DAP.Deployment
             _meadowConnection.DeviceMessageReceived += OnDeviceMessageReceived;
 
             await AttachAsync(_meadowConnection);
+
+            try
+            {
+                var info = await _meadowConnection.GetDeviceInfo(_cancellationToken);
+                OsVersion = info?.OsVersion ?? string.Empty;
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException))
+            {
+                // Only used to explain a debugger that never answers.
+                _logger.LogWarning($"Unable to read the device's OS version: {ex.Message}");
+            }
 
             // The app already on the device has to be started in debug mode, exactly as after a deploy. A normal
             // stop leaves the runtime disabled, so nothing would run and no breakpoint could ever be hit; an app
@@ -146,27 +168,46 @@ namespace Meadow.Debugging.DAP.Deployment
                 string osVersion = deviceInfo?.OsVersion ?? string.Empty;
 
                 _logger.LogInformation($"Found Meadow with OS v{osVersion}");
+                OsVersion = osVersion;
+
+                var targetFramework = MeadowV3Support.ReadTargetFramework(Path.Combine(folder, "App.dll"));
+                var isV3 = MeadowV3Support.UseV3Deployment(osVersion, targetFramework);
 
                 var fileManager = new FileManager(null!);
                 await fileManager.Refresh();
 
-                var packageManager = new PackageManager(fileManager);
+                if (isV3)
+                {
+                    var publishFolder = await PublishAsync(fileManager, folder, osVersion);
 
-                await packageManager.TrimApplication(
-                    new FileInfo(Path.Combine(folder, "App.dll")),
-                    osVersion,
-                    isDebugging,
-                    cancellationToken: _cancellationToken);
+                    await AppManagerV3.DeployApplication(
+                        _meadowConnection,
+                        publishFolder,
+                        isDebugging,
+                        false,
+                        _logger,
+                        _cancellationToken);
+                }
+                else
+                {
+                    var packageManager = new PackageManager(fileManager);
 
-                await AppManager.DeployApplication(
-                    packageManager,
-                    _meadowConnection,
-                    osVersion,
-                    folder,
-                    isDebugging,
-                    false,
-                    _logger,
-                    _cancellationToken);
+                    await packageManager.TrimApplication(
+                        new FileInfo(Path.Combine(folder, "App.dll")),
+                        osVersion,
+                        isDebugging,
+                        cancellationToken: _cancellationToken);
+
+                    await AppManager.DeployApplication(
+                        packageManager,
+                        _meadowConnection,
+                        osVersion,
+                        folder,
+                        isDebugging,
+                        false,
+                        _logger,
+                        _cancellationToken);
+                }
 
                 // Required delay before runtime enable
                 await Task.Delay(1500, _cancellationToken);
@@ -187,6 +228,44 @@ namespace Meadow.Debugging.DAP.Deployment
                     _meadowConnection.FileWriteProgress -= OnFileWriteProgress;
                 }
             }
+        }
+
+        /// <summary>
+        /// Meadow OS 3.x apps are trimmed by 'dotnet publish' against the firmware's assemblies.
+        /// </summary>
+        private async Task<string> PublishAsync(FileManager fileManager, string outputFolder, string osVersion)
+        {
+            var projectFile = MeadowV3Support.ResolveProjectFile(ProjectPath ?? string.Empty);
+            var publishFolder = MeadowV3Support.GetPublishDirectory(outputFolder);
+            var buildManager = new BuildManager(fileManager);
+
+            _logger.LogInformation($"Publishing {Path.GetFileName(projectFile)} for Meadow OS v{osVersion}...");
+
+            bool published;
+            try
+            {
+                published = await Task.Run(
+                    () => buildManager.PublishApplication(
+                        projectFile,
+                        osVersion,
+                        ProjectConfiguration,
+                        cancellationToken: _cancellationToken,
+                        publishDir: publishFolder),
+                    _cancellationToken);
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException))
+            {
+                throw new InvalidOperationException(MeadowV3Support.DescribePublishException(ex, osVersion), ex);
+            }
+
+            _cancellationToken.ThrowIfCancellationRequested();
+
+            if (!published)
+            {
+                throw new InvalidOperationException(MeadowV3Support.DescribePublishFailure(buildManager.BuildErrorText));
+            }
+
+            return publishFolder;
         }
 
         /// <summary>
