@@ -798,6 +798,13 @@ namespace Meadow.Debugging.DAP.Session
 
         public override void Pause(Response response, dynamic args)
         {
+            if (MeadowV3Support.SupportsPause(_meadowDeployer?.OsVersion))
+            {
+                SendResponse(response);
+                PauseDebugger();
+                return;
+            }
+
             // Measured on a Meadow F7 (OS 2.3.0.2): vm.Suspend() never completes, and because the soft debugger
             // runs it on the session's single operation thread, the whole session then stops delivering events
             // (even breakpoint hits) until disconnect. Refuse the request instead of wedging the session.

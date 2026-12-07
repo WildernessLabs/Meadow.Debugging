@@ -157,6 +157,12 @@ namespace Meadow.Debugging.DAP.Deployment
         }
 
         /// <summary>
+        /// Pause works on 3.x. On 2.x it can hang the session, so it stays refused there and when the version
+        /// is not known.
+        /// </summary>
+        public static bool SupportsPause(string? osVersion) => MeadowVersion.IsV3OrLater(osVersion ?? string.Empty);
+
+        /// <summary>
         /// Waits for the debugger to be accepted. Firmware without the managed debugger never answers, so
         /// without a limit the session would look as if it had started and no breakpoint would ever be hit.
         /// </summary>

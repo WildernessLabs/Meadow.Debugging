@@ -113,6 +113,17 @@ namespace Meadow.Debugging.Tests
             Assert.Contains("meadow firmware download -v 3.0.0.0", message);
         }
 
+        [Theory]
+        [InlineData("2.999.59.7", true)]
+        [InlineData("3.0.0.0", true)]
+        [InlineData("2.5.2.1", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void Pause_is_only_allowed_on_3x(string? osVersion, bool expected)
+        {
+            Assert.Equal(expected, MeadowV3Support.SupportsPause(osVersion));
+        }
+
         [Fact]
         public async Task A_debugger_that_answers_is_accepted()
         {
