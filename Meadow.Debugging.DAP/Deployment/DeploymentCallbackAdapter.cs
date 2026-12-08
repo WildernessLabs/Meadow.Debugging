@@ -14,10 +14,12 @@ namespace Meadow.Debugging.DAP.Deployment
         private readonly IDebugEventEmitter _eventEmitter;
         private string _previousFileName = string.Empty;
         private uint _previousPercentage = 0;
+        private readonly Action<string, string>? _deviceMessageReceived;
 
-        public DeploymentCallbackAdapter(IDebugEventEmitter eventEmitter)
+        public DeploymentCallbackAdapter(IDebugEventEmitter eventEmitter, Action<string, string>? deviceMessageReceived = null)
         {
             _eventEmitter = eventEmitter ?? throw new ArgumentNullException(nameof(eventEmitter));
+            _deviceMessageReceived = deviceMessageReceived;
         }
 
         public void OnFileProgress(string fileName, long completed, long total)
@@ -41,6 +43,7 @@ namespace Meadow.Debugging.DAP.Deployment
         {
             // Route device messages to Meadow output (appears in blue)
             _eventEmitter.EmitDeviceMessage(source, message);
+            _deviceMessageReceived?.Invoke(source, message);
         }
 
         public void OnLogMessage(string message)

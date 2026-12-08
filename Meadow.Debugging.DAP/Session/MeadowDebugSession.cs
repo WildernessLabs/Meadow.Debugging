@@ -180,6 +180,7 @@ namespace Meadow.Debugging.DAP.Session
                 _activeProcess = _session?.GetProcesses().SingleOrDefault();
                 _targetReady = true;
                 _debuggerReady.TrySetResult(true);
+                RestartDetector.Arm();
                 ReportAllBreakpointsAgain();
             };
 
@@ -342,7 +343,7 @@ namespace Meadow.Debugging.DAP.Session
                 }
 
                 var logger = new DebugSessionLogger(l => Log(l));
-                var deploymentCallbacks = new DeploymentCallbackAdapter(_eventEmitter);
+                var deploymentCallbacks = new DeploymentCallbackAdapter(_eventEmitter, HandleDeviceMessage);
 
                 var isDebugging = launchOptions.IsDebugging;
 
@@ -656,10 +657,17 @@ namespace Meadow.Debugging.DAP.Session
                 _deviceWatcher?.Dispose();
                 _deviceWatcher = null;
 
-                if (_deviceLost && _meadowDeployer != null)
+                if (_deviceLost)
                 {
-                    // The device is gone: do not try to talk to it.
-                    _meadowDeployer.LeaveRuntimeRunning = true;
+                    if (_meadowDeployer != null)
+                    {
+                        // The device is gone or has restarted: leave it as it is.
+                        _meadowDeployer.LeaveRuntimeRunning = true;
+                    }
+
+                    // Nothing on the device will answer the debugger. Close the proxy first, so that the
+                    // soft debugger sees its connection end instead of waiting for replies.
+                    await StopDebuggingServerAsync().ConfigureAwait(false);
                 }
 
                 // Critical: Resume device first while everything is still running
@@ -677,9 +685,9 @@ namespace Meadow.Debugging.DAP.Session
                                     _requestedLines.Clear();
                                     _lastReported.Clear();
                                 }
-                                _session.Breakpoints.Clear();
                                 if (!_deviceLost)
                                 {
+                                    _session.Breakpoints.Clear();
                                     _session.Continue();
                                 }
                             }
@@ -723,28 +731,7 @@ namespace Meadow.Debugging.DAP.Session
                 }
 
                 // Now that device is resumed, stop the debugging server
-                var server = _meadowDebuggingServer;
-                _meadowDebuggingServer = null;
-                if (server != null)
-                {
-                    try
-                    {
-                        await server.StopListening().ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log($"[Disconnect] Exception stopping listener: {ex.GetType().Name}: {ex.Message}");
-                    }
-
-                    try
-                    {
-                        server.Dispose();
-                    }
-                    catch (Exception ex)
-                    {
-                        Log($"[Disconnect] Exception disposing server: {ex.GetType().Name}: {ex.Message}");
-                    }
-                }
+                await StopDebuggingServerAsync().ConfigureAwait(false);
 
                 // Dispose deployer (disables the runtime and releases the serial port)
                 if (_meadowDeployer != null)
@@ -762,6 +749,34 @@ namespace Meadow.Debugging.DAP.Session
             catch (Exception ex)
             {
                 Log($"[Disconnect] Error during cleanup: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        private async Task StopDebuggingServerAsync()
+        {
+            var server = _meadowDebuggingServer;
+            _meadowDebuggingServer = null;
+            if (server == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await server.StopListening().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Log($"[Disconnect] Exception stopping listener: {ex.GetType().Name}: {ex.Message}");
+            }
+
+            try
+            {
+                server.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Log($"[Disconnect] Exception disposing server: {ex.GetType().Name}: {ex.Message}");
             }
         }
 
@@ -1415,6 +1430,50 @@ namespace Meadow.Debugging.DAP.Session
             _deviceWatcher?.Dispose();
             _deviceWatcher = new DevicePortWatcher(port, () => OnDeviceLost(port), TimeSpan.FromSeconds(1), requiredMisses: 8);
             _deviceWatcher.Start();
+        }
+
+        /// <summary>Armed when the debugger on the device answers.</summary>
+        public DeviceRestartDetector RestartDetector { get; } = new DeviceRestartDetector();
+
+        /// <summary>Watches the device's messages for a restart during a debug session.</summary>
+        public void HandleDeviceMessage(string source, string message)
+        {
+            if (!RestartDetector.IsRestart(source, message) || IsShuttingDown)
+            {
+                return;
+            }
+
+            // This is called on the serial listener's thread, which must not wait for the cleanup.
+            Task.Run(OnDeviceRestarted);
+        }
+
+        /// <summary>The message shown when the device restarts during a debug session.</summary>
+        public static string DescribeRestart(string? osVersion)
+        {
+            var message = "The Meadow restarted during the debug session (for example after a crash or a reset), " +
+                          "so the debugger is no longer attached. Ending the debug session.";
+
+            if (!string.IsNullOrWhiteSpace(osVersion) && MeadowVersion.IsV3OrLater(osVersion))
+            {
+                message += " If you did not expect this, save any files listed by 'meadow file list crash' " +
+                           "before you deploy again, as deploying removes them.";
+            }
+
+            return message;
+        }
+
+        private void OnDeviceRestarted()
+        {
+            _deviceLost = true;
+            Log(DescribeRestart(_meadowDeployer?.OsVersion));
+
+            // Tell the client first: closing the debugger connection also raises TargetExited.
+            Terminate("device restarted");
+
+            lock (_cleanupLock)
+            {
+                _cleanupTask ??= Task.Run(CleanupAsync);
+            }
         }
 
         private void OnDeviceLost(string port)
