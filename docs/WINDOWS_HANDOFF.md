@@ -61,7 +61,7 @@ Check these compile and behave; fix freely if not.
 - Breakpoints: `setBreakpoints` answers `verified:false` until bound, then sends `breakpoint` events (changed) with the real line. Blank lines never bind and say so. Needs the client to handle `breakpoint` events.
 - `stackTrace` honours `startFrame` and `levels`; `supportsDelayedStackTraceLoading` is advertised.
 - Method calls, property getters and `ToString` are NOT evaluated unless the launch JSON has `"allowMethodEvaluation": true` (Meadow runtime is only partly suspended at a stop).
-- `pause` is refused with an error (it wedges the Meadow runtime). Stack requests for non-stopped threads return empty.
+- `pause` is refused with an error on 2.x (it wedges the Meadow runtime); it is allowed on 3.x. Stack requests for non-stopped threads return empty.
 - Shutdown: `disconnect` answers at once and cleans up in the background. The Host also handles SIGTERM/SIGHUP/SIGINT and stdin closing, finishing cleanup (about 4 s) before exiting. A hard kill (SIGKILL / TerminateProcess) cannot be handled. VS Code ends the adapter with SIGTERM right after the `disconnect` reply.
 - A clean disconnect leaves the runtime DISABLED (blue LED).
 - IDE name: taken from `clientName` in `initialize`, else `clientID`, else the launch property `debuggerName`.

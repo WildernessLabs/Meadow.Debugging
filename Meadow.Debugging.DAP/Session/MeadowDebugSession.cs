@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 #nullable enable
+using Meadow.CLI;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -74,6 +75,10 @@ namespace Meadow.Debugging.DAP.Session
         // Completed when the client sends configurationDone (all breakpoints have been sent).
         private readonly TaskCompletionSource<bool> _configurationDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         private const int CONFIGURATION_DONE_TIMEOUT = 10000;
+
+        // Completed when the debugger has been accepted by the app.
+        private readonly TaskCompletionSource<bool> _debuggerReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        private static readonly TimeSpan V3DebuggerTimeout = TimeSpan.FromSeconds(90);
 
         private IDebugEventEmitter _eventEmitter;
         private LaunchPropertyKeys _launchPropertyKeys;
@@ -174,6 +179,7 @@ namespace Meadow.Debugging.DAP.Session
             {
                 _activeProcess = _session?.GetProcesses().SingleOrDefault();
                 _targetReady = true;
+                _debuggerReady.TrySetResult(true);
                 ReportAllBreakpointsAgain();
             };
 
@@ -340,7 +346,11 @@ namespace Meadow.Debugging.DAP.Session
 
                 var isDebugging = launchOptions.IsDebugging;
 
-                _meadowDeployer = new MeadowDeployer(deploymentCallbacks, logger, launchOptions.Serial!, _ctsDeployMeadow.Token);
+                _meadowDeployer = new MeadowDeployer(deploymentCallbacks, logger, launchOptions.Serial!, _ctsDeployMeadow.Token)
+                {
+                    ProjectPath = launchOptions.ProjectPath,
+                    ProjectConfiguration = launchOptions.ProjectConfiguration ?? "Debug"
+                };
 
                 IMeadowConnection? meadowConnection;
                 try
@@ -430,6 +440,13 @@ namespace Meadow.Debugging.DAP.Session
                     catch (Exception sessionEx)
                     {
                         throw new InvalidOperationException($"Debug session start failed: {sessionEx.Message}", sessionEx);
+                    }
+
+                    // 2.x always has the debugger; a 3.x firmware may not.
+                    if (MeadowVersion.IsV3OrLater(_meadowDeployer.OsVersion))
+                    {
+                        await MeadowV3Support.WaitForDebuggerAsync(
+                            _debuggerReady.Task, V3DebuggerTimeout, _meadowDeployer.OsVersion, _ctsDeployMeadow.Token);
                     }
                 }
 
@@ -781,6 +798,13 @@ namespace Meadow.Debugging.DAP.Session
 
         public override void Pause(Response response, dynamic args)
         {
+            if (MeadowV3Support.SupportsPause(_meadowDeployer?.OsVersion))
+            {
+                SendResponse(response);
+                PauseDebugger();
+                return;
+            }
+
             // Measured on a Meadow F7 (OS 2.3.0.2): vm.Suspend() never completes, and because the soft debugger
             // runs it on the session's single operation thread, the whole session then stops delivering events
             // (even breakpoint hits) until disconnect. Refuse the request instead of wedging the session.
