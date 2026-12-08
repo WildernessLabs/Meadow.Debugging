@@ -1,7 +1,7 @@
 #nullable enable
 using System;
 using System.IO;
-using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace Meadow.Debugging.DAP.Utilities
@@ -90,16 +90,38 @@ namespace Meadow.Debugging.DAP.Utilities
                 return File.Exists(portName);
             }
 
-            if (OperatingSystem.IsWindows())
+            return OperatingSystem.IsWindows() && WindowsPortExists(portName, QueryWindowsDevice);
+        }
+
+        private const int ErrorFileNotFound = 2;
+
+        /// <summary>
+        /// Whether a Windows port name such as COM3 still leads to a device. <paramref name="query"/> returns 0
+        /// when the name resolves, otherwise the Win32 error code. The list of serial ports in the registry is
+        /// not used: it can go on naming a port after its USB device was unplugged, while the port is held open.
+        /// </summary>
+        public static bool WindowsPortExists(string portName, Func<string, int> query)
+        {
+            var name = portName.StartsWith(@"\\.\") ? portName.Substring(4) : portName;
+
+            if (!name.StartsWith("COM", StringComparison.OrdinalIgnoreCase) ||
+                !int.TryParse(name.Substring(3), out _))
             {
-                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DEVICEMAP\SERIALCOMM");
-                return key != null && key.GetValueNames()
-                    .Select(n => key.GetValue(n)?.ToString())
-                    .Any(v => string.Equals(v, portName, StringComparison.OrdinalIgnoreCase));
+                return false;
             }
 
-            return false;
+            // Only "not found" means gone. Any other failure says nothing about the device.
+            return query(name) != ErrorFileNotFound;
         }
+
+        private static int QueryWindowsDevice(string name)
+        {
+            var target = new char[1024];
+            return QueryDosDevice(name, target, target.Length) != 0 ? 0 : Marshal.GetLastWin32Error();
+        }
+
+        [DllImport("kernel32.dll", EntryPoint = "QueryDosDeviceW", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern int QueryDosDevice(string deviceName, [Out] char[] targetPath, int maxLength);
 
         public void Dispose()
         {

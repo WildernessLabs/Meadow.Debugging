@@ -48,6 +48,44 @@ namespace Meadow.Debugging.Tests
             Assert.False(lost.Wait(200));
         }
 
+        [Theory]
+        [InlineData("COM3")]
+        [InlineData("com12")]
+        [InlineData(@"\\.\COM12")]
+        public void A_windows_port_that_resolves_to_a_device_exists(string port)
+        {
+            Assert.True(DevicePortWatcher.WindowsPortExists(port, _ => 0));
+        }
+
+        [Fact]
+        public void A_windows_port_with_no_device_behind_it_is_gone()
+        {
+            string? asked = null;
+            Assert.False(DevicePortWatcher.WindowsPortExists(@"\\.\COM3", name => { asked = name; return 2; }));
+            Assert.Equal("COM3", asked);
+        }
+
+        [Fact]
+        public void Another_failure_does_not_count_as_a_lost_port()
+        {
+            Assert.True(DevicePortWatcher.WindowsPortExists("COM3", _ => 5));
+        }
+
+        [Theory]
+        [InlineData("socket://localhost:1234")]
+        [InlineData("NUL")]
+        [InlineData("COM")]
+        public void Names_that_are_not_serial_ports_are_not_watched(string name)
+        {
+            Assert.False(DevicePortWatcher.WindowsPortExists(name, _ => 0));
+        }
+
+        [Fact]
+        public void PortExists_is_false_for_a_port_that_is_not_there()
+        {
+            Assert.False(DevicePortWatcher.PortExists("COM987"));
+        }
+
         [Fact]
         public void PortExists_checks_unix_device_files()
         {
