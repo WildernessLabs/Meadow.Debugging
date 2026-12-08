@@ -34,7 +34,7 @@ jobs:
       with:
         repository: WildernessLabs/VSCode_Meadow_Extension
         path: VSCode_Meadow_Extension
-        ref: dap-reliability
+        ref: dominique-DAPRefactor
 
     - name: Checkout VS_Win_Meadow_Extension side-by-side
       if: matrix.ide == 'vs2022'
@@ -42,7 +42,7 @@ jobs:
       with:
         repository: WildernessLabs/VS_Win_Meadow_Extension
         path: VS_Win_Meadow_Extension
-        ref: dap-vs-reliability
+        ref: dominique-DAPRefactor
 
 #    - name: Checkout Rider_Meadow_Plugin side-by-side
 #      if: matrix.ide == 'rider'
